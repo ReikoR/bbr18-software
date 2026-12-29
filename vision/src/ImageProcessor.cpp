@@ -33,8 +33,6 @@ ImageProcessor::RGBColor* ImageProcessor::getRgbPixelAt(unsigned char* rgb, int 
 }
 
 ImageProcessor::RGBInfo ImageProcessor::extractColors(unsigned char* rgb, int imageWidth, int imageHeight, int centerX, int centerY, int brushRadius, float stdDev) {
-    int R, G, B;
-
     std::vector<float> rValues;
     std::vector<float> gValues;
     std::vector<float> bValues;
@@ -55,23 +53,17 @@ ImageProcessor::RGBInfo ImageProcessor::extractColors(unsigned char* rgb, int im
                 continue;
             }
 
-            RGBColor* pixel = getRgbPixelAt(rgb, imageWidth, imageHeight, x + centerX, y + centerY);
+            int position = 3 * ((y + centerY) * imageWidth + x + centerX);
+            RGBColor pixel;
 
-            if (pixel != nullptr) {
-                allPixels.push_back(*(pixel));
+            pixel.b = rgb[position];
+            pixel.g = rgb[position + 1];
+            pixel.r = rgb[position + 2];
 
-                R = pixel->r;
-                G = pixel->g;
-                B = pixel->b;
-
-                delete pixel;
-
-                rValues.push_back((float)R);
-                gValues.push_back((float)G);
-                bValues.push_back((float)B);
-            } else {
-                std::cout << "- Didn't get pixel at " << (x + centerX) << "x" << (y + centerY) << std::endl;
-            }
+            allPixels.push_back(pixel);
+            rValues.push_back((float)pixel.r);
+            gValues.push_back((float)pixel.g);
+            bValues.push_back((float)pixel.b);
         }
     }
 

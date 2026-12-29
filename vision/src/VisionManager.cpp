@@ -6,6 +6,7 @@
 #include "Util.h"
 #include <algorithm>
 #include <json.hpp>
+#include <thread>
 
 VisionManager::VisionManager() :
 	frontCamera(nullptr),
@@ -65,9 +66,26 @@ void VisionManager::setup() {
 }
 
 void VisionManager::run() {
-	std::cout << "! Starting main loop" << std::endl;
-
 	running = true;
+
+	if (gui == nullptr) {
+		runMainLoop();
+
+		return;
+	}
+
+	// The window needs the main thread, vision runs next to it so that it doesn't have to wait for drawing
+	std::thread visionThread(&VisionManager::runMainLoop, this);
+
+	gui->run(running);
+	running = false;
+
+	visionThread.join();
+	gui->applyEdits();
+}
+
+void VisionManager::runMainLoop() {
+	std::cout << "! Starting main loop" << std::endl;
 
 	if (frontCamera->isOpened()) {
 		frontCamera->startAcquisition();
@@ -81,6 +99,10 @@ void VisionManager::run() {
 
 			handleCommunicationMessages();
 
+			if (gui != nullptr) {
+				gui->applyEdits();
+			}
+
 			if (SignalHandler::exitRequested) {
 				running = false;
 			}
@@ -91,7 +113,6 @@ void VisionManager::run() {
 
 	//bool gotFrontFrame, gotRearFrame;
 	double time;
-	double debugging;
 
 	while (running) {
 		//__int64 startTime = Util::timerStart();
@@ -111,8 +132,6 @@ void VisionManager::run() {
 		totalTime += dt;
 
 		//gotFrontFrame = gotRearFrame = false;
-		debugging = debugVision || showGui;
-
 		/*gotFrontFrame = fetchFrame(frontCamera, frontProcessor);
 		gotRearFrame = fetchFrame(rearCamera, rearProcessor);
 
@@ -128,27 +147,18 @@ void VisionManager::run() {
 
 		blobber->analyse(frame->data);
 
-		if (showGui) {
-			if (gui == nullptr) {
-				setupGui();
-			}
+		unsigned char* debugImage = gui != nullptr ? gui->beginPicture() : nullptr;
 
-			gui->processFrame(blobber->bgr);
-
-			vision->setDebugImage(gui->rgb, Config::cameraWidth, Config::cameraHeight);
-		}
+		vision->setDebugImage(debugImage, Config::cameraWidth, Config::cameraHeight);
 
 		visionResult = vision->process();
 
-		if (showGui) {
+		if (debugImage != nullptr) {
+			gui->endPicture(*visionResult, fpsCounter->getFps());
+		}
 
-			gui->setFps(fpsCounter->getFps());
-
-			gui->update(visionResult);
-
-			if (gui->isQuitRequested()) {
-				running = false;
-			}
+		if (gui != nullptr) {
+			gui->applyEdits();
 		}
 
 		//__int64 startTime = Util::timerStart();
@@ -181,7 +191,6 @@ void VisionManager::setupGui() {
 	std::cout << "! Setting up GUI" << std::endl;
 
 	gui = new Gui(
-		GetModuleHandle(0),
 		blobber,
 		Config::cameraWidth, Config::cameraHeight
 	);

@@ -1,588 +1,810 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
+
 #include "Gui.h"
-#include "CameraTranslator.h"
-#include "DebugRenderer.h"
+#include "GuiFont.h"
 #include "ImageProcessor.h"
-#include "Util.h"
-#include "Clusterer.h"
 
-#include <iostream>
-#include <string>
+#include <SDL3/SDL.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlrenderer3.h>
+
 #include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
 
-LRESULT CALLBACK WinProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+static const int minBrushRadius = 2;
+static const int maxBrushRadius = 200;
+static const Uint64 minUpdateTime = 8; // milliseconds
+static const float maxZoom = 40.0f;
+static const float zoomStep = 1.25f;
+static const float pixelatedZoom = 2.0f; // from here on camera pixels are shown as sharp squares
 
-Gui::Gui(HINSTANCE instance, Blobber* blobber, int width, int height) : instance(instance), blobber(blobber), width(width), height(height), activeWindow(NULL), quitRequested(false) {
-    WNDCLASSEX wClass;
-    ZeroMemory(&wClass, sizeof(WNDCLASSEX));
+static const ImU32 accentColor = IM_COL32(47, 111, 214, 255);
+static const ImU32 accentHoverColor = IM_COL32(66, 130, 232, 255);
+static const ImU32 outlineColor = IM_COL32(0, 0, 0, 170);
+static const ImU32 mutedTextColor = IM_COL32(165, 172, 184, 255);
 
-    wClass.cbClsExtra = 0;
-    wClass.cbSize = sizeof(WNDCLASSEX);
-    wClass.cbWndExtra = 0;
-    wClass.hbrBackground = (HBRUSH)COLOR_WINDOW;
-    wClass.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wClass.hIcon = LoadIcon(NULL, IDI_APPLICATION);
-    wClass.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
-    wClass.hInstance = instance;
-    wClass.lpfnWndProc = (WNDPROC)WinProc;
-    wClass.lpszClassName = "Window Class";
-    wClass.lpszMenuName = NULL;
-    wClass.style = CS_HREDRAW | CS_VREDRAW;
+static void applyStyle(float scale) {
+	ImGuiStyle& style = ImGui::GetStyle();
 
-	if (!RegisterClassEx(&wClass)) {
-		int nResult = GetLastError();
+	style = ImGuiStyle();
+	ImGui::StyleColorsDark(&style);
 
-		MessageBox(
-				NULL,
-				"Window class creation failed",
-				"Window Class Failed",
-				MB_ICONERROR
-		);
+	style.FontSizeBase = 16.0f;
+	style.WindowPadding = ImVec2(12, 12);
+	style.FramePadding = ImVec2(12, 7);
+	style.ItemSpacing = ImVec2(8, 8);
+	style.WindowBorderSize = 0;
+	style.FrameRounding = 6;
+	style.GrabRounding = 6;
+	style.GrabMinSize = 20;
+
+	style.Colors[ImGuiCol_Text] = ImColor(236, 239, 244);
+	style.Colors[ImGuiCol_WindowBg] = ImColor(27, 29, 34);
+	style.Colors[ImGuiCol_Button] = ImColor(58, 64, 75);
+	style.Colors[ImGuiCol_ButtonHovered] = ImColor(78, 86, 100);
+	style.Colors[ImGuiCol_ButtonActive] = ImColor(accentColor);
+	style.Colors[ImGuiCol_FrameBg] = ImColor(45, 50, 59);
+	style.Colors[ImGuiCol_FrameBgHovered] = ImColor(58, 64, 75);
+	style.Colors[ImGuiCol_FrameBgActive] = ImColor(58, 64, 75);
+	style.Colors[ImGuiCol_SliderGrab] = ImColor(accentColor);
+	style.Colors[ImGuiCol_SliderGrabActive] = ImColor(accentHoverColor);
+	style.Colors[ImGuiCol_CheckMark] = ImColor(236, 239, 244);
+
+	style.ScaleAllSizes(scale);
+	style.FontScaleDpi = scale;
+}
+
+/** Button that stays highlighted while its option is chosen */
+static bool choiceButton(const char* label, bool isChosen, const ImVec2& size = ImVec2(0, 0)) {
+	if (isChosen) {
+		ImGui::PushStyleColor(ImGuiCol_Button, accentColor);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, accentHoverColor);
 	}
 
-	ZeroMemory(&msg, sizeof(MSG));
+	bool isClicked = ImGui::Button(label, size);
 
-	addMouseListener(this);
-
-	mouseX = 0;
-	mouseY = 0;
-    mouseStartX = -1;
-    mouseStartY = -1;
-	mouseDown = false;
-	prevMouseDown = false;
-	mouseBtn = MouseListener::MouseBtn::LEFT;
-	brushRadius = 50;
-
-    rgbData = new unsigned char[3 * width * height];
-    rgb = new unsigned char[3 * width * height];
-	segmentedRgb = new unsigned char[3 * width * height];
-
-	frontClassification = createWindow(width, height, "Camera 1 classification");
-	frontRGB = createWindow(width, height, "Camera 1 RGB");
-
-	selectedColorName = "";
-
-    colorSelectionStdDev = 2.0f;
-
-	Blobber::ColorClassState* color;
-
-	for (int i = 0, y = 0; i < blobber->getColorCount(); i++) {
-		color = blobber->getColor(Blobber::BlobColor(i));
-
-        if (color->name != nullptr) {
-            createButton(color->name, 20, 40 + y * 18, 160, ButtonType::selectColor);
-            y++;
-        }
+	if (isChosen) {
+		ImGui::PopStyleColor(2);
 	}
 
-	createButton("Clear all", 20 + 160 + 10, 40, 100, ButtonType::clearAll);
-	clearSelectedBtn = createButton("Clear selected", 20 + 280 + 10, 40, 140, ButtonType::clearColor, false);
+	return isClicked;
+}
 
-	createButton("Quit", width - 80, 20, 60, ButtonType::quit);
-    createButton("Save", width - 160, 20, 60, ButtonType::save);
-    createButton("Undo", width - 240, 20, 60, ButtonType::undo);
+/** Width of one of several buttons that together fill the line */
+static float getSharedWidth(int count) {
+	return (ImGui::GetContentRegionAvail().x - (float)(count - 1) * ImGui::GetStyle().ItemSpacing.x) / (float)count;
+}
 
-	createButton("Clustering mode", width - 80 - 85, 50, 145, ButtonType::toggleClustering);
-	clustering = false;
-	clusterer = new Clusterer();
+static float getFittedZoom(const ImVec2& size, int width, int height) {
+	return std::min(size.x / (float)width, size.y / (float)height);
+}
 
-	createButton("-", width - 80 - 85, 68, 20, ButtonType::decreaseClusters);
-	centroidCountButton = createButton(std::to_string(clusterer->centroidCount), width - 80 - 85 + 20, 68, 30, ButtonType::unknown);
-	createButton("+", width - 80 - 85 + 50, 68, 20, ButtonType::increaseClusters);
+Gui::Gui(Blobber* blobber, int width, int height) :
+	blobber(blobber), width(width), height(height),
+	nextPicture(new Picture()), isPictureReady(false),
+	saveCount(0), isSaveFailed(false),
+	isClustering(false),
+	picture(new Picture()), hasPicture(false),
+	layout(Layout::both),
+	zoom(1.0f), fittedZoom(1.0f), isFitted(true), center((float)width / 2, (float)height / 2),
+	tool(Tool::move), selectedColor(0), brushRadius(50), colorSpread(2.0f),
+	isClusteringSelected(false), clusterCount(clusterer.centroidCount),
+	isPainting(false), isMouseOverPicture(false),
+	shownSaveCount(0), saveMessageEndTime(0.0)
+{
+	for (Picture* buffer : {nextPicture.get(), picture.get()}) {
+		buffer->image.resize(width * height * 3);
+		buffer->classes.resize(width * height);
+	}
 
-    createButton("-", width - 360, 20, 20, ButtonType::decreaseStdDev);
-    colorSelectionStdDevButton = createButton(Util::floatToString(colorSelectionStdDev, 1), width - 360 + 20, 20, 60, ButtonType::unknown);
-    createButton("+", width - 360 + 80, 20, 20, ButtonType::increaseStdDev);
+	for (int i = 0; i < COLOR_COUNT; i++) {
+		Blobber::ColorClassState* color = blobber->getColor(Blobber::BlobColor(i));
+
+		palette[i] = 0xFF000000u | color->r << 16 | color->g << 8 | color->b;
+	}
+
+	if (!SDL_Init(SDL_INIT_VIDEO)) {
+		throw std::runtime_error(std::string("Could not start the GUI: ") + SDL_GetError());
+	}
+
+	float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+	SDL_Rect screen = {0, 0, 1280, 800};
+	SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &screen);
+
+	window = SDL_CreateWindow(
+		"Vision",
+		std::min((int)(1500 * scale), screen.w * 9 / 10), std::min((int)(860 * scale), screen.h * 9 / 10),
+		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY
+	);
+	renderer = window != nullptr ? SDL_CreateRenderer(window, nullptr) : nullptr;
+
+	if (renderer == nullptr) {
+		throw std::runtime_error(std::string("Could not open the GUI window: ") + SDL_GetError());
+	}
+
+	SDL_SetRenderVSync(renderer, 1);
+	SDL_SetWindowMinimumSize(window, (int)(900 * scale), (int)(500 * scale));
+
+	createTextures();
+
+	IMGUI_CHECKVERSION();
+	ImGui::CreateContext();
+
+	ImGuiIO& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+
+	ImFontConfig fontConfig;
+	fontConfig.FontDataOwnedByAtlas = false;
+	io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(guiFont), sizeof(guiFont), 0.0f, &fontConfig);
+
+	applyStyle(SDL_GetWindowDisplayScale(window));
+
+	ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
+	ImGui_ImplSDLRenderer3_Init(renderer);
+
+	SDL_ShowWindow(window);
 }
 
 Gui::~Gui() {
-	for (std::vector<DisplayWindow*>::const_iterator i = windows.begin(); i != windows.end(); i++) {
-		delete *i;
+	ImGui_ImplSDLRenderer3_Shutdown();
+	ImGui_ImplSDL3_Shutdown();
+	ImGui::DestroyContext();
+
+	SDL_DestroyTexture(cameraTexture);
+	SDL_DestroyTexture(classifiedTexture);
+	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	SDL_Quit();
+}
+
+// ---------------------------------------------------------------- vision thread
+
+unsigned char* Gui::beginPicture() {
+	if (isPictureReady) {
+		return nullptr;
 	}
 
-	windows.clear();
-
-	for (std::vector<Element*>::const_iterator i = elements.begin(); i != elements.end(); i++) {
-		delete *i;
+	if (isClustering) {
+		clusterer.processFrame(blobber->bgr);
+		clusterer.getSegmentedRgb(nextPicture->image.data());
+	} else {
+		memcpy(nextPicture->image.data(), blobber->bgr, nextPicture->image.size());
 	}
 
-	elements.clear();
+	memcpy(nextPicture->classes.data(), blobber->segmented, nextPicture->classes.size());
+
+	return nextPicture->image.data();
 }
 
-DisplayWindow* Gui::createWindow(int width, int height, std::string name) {
-	auto* window = new DisplayWindow(instance, width, height, name, this);
+void Gui::endPicture(const Vision::Result& result, int fps) {
+	auto addMarkers = [this](const ObjectList& objects) {
+		for (const Object* object : objects) {
+			Blobber::BlobColor colorIndex = Blobber::BlobColor::green;
 
-	windows.push_back(window);
+			if (object->type == Side::BLUE) {
+				colorIndex = Blobber::BlobColor::blue;
+			} else if (object->type == Side::MAGENTA) {
+				colorIndex = Blobber::BlobColor::magenta;
+			}
 
-	return window;
-}
+			// Lighter than the color itself to stand out from the object
+			Blobber::ColorClassState* color = blobber->getColor(colorIndex);
+			ImU32 markerColor = IM_COL32((color->r + 255) / 2, (color->g + 255) / 2, (color->b + 255) / 2, 255);
 
-Gui::Button* Gui::createButton(std::string text, int x, int y, int width, ButtonType type, bool visible, void* data) {
-	auto* button = new Button(text, x, y, width, type, visible, data);
-
-	addMouseListener(button);
-
-	elements.push_back(button);
-
-	return button;
-}
-
-void Gui::processFrame(unsigned char* bgr) {
-    //unsigned char* f = frame->data;
-    //int w = width;
-    //int h = height;
-    //unsigned char* p = rgb;
-
-	//__int64 startTime = Util::timerStart();
-
-	//openCLCompute->deBayer(f, p, w, h);
-
-	//std::cout << "! deBayer time: " << Util::timerEnd(startTime) << std::endl;
-
-    /*for (int y=1; y < h-1; y += 2) {//ignore sides
-        for (int x = 1; x < w-1; x+=2) {
-            //http://en.wikipedia.org/wiki/Bayer_filter
-            //current block is BGGR
-            //blue f[y*w+x],green1 f[y*w+x+1],green2 f[y*w+x+w],red f[y*w+x+w+1]
-            int xy = y*w+x;
-            int txy = xy*3;
-
-            p[txy++] = f[xy];
-            p[txy++] = (f[xy-1]+f[xy+1]+f[xy-w]+f[xy+w]+2) >> 2;//left,right,up,down
-            p[txy++] = (f[xy-w-1]+f[xy-w+1]+f[xy+w-1]+f[xy+w+1]+2) >> 2;//diagonal
-
-            xy += 1;
-            p[txy++] = (f[xy-1]+f[xy+1]+1) >> 1;//left,right
-            p[txy++] = f[xy];
-            p[txy++] = (f[xy-w]+f[xy+w]+1) >> 1;//up,down
-
-            xy += w - 1;
-            txy = xy * 3;
-            p[txy++] = (f[xy-w] + f[xy+w]+1) >> 1;//up,down
-            p[txy++] = f[xy];
-            p[txy++] = (f[xy-1]+f[xy+1]+1) >> 1;//left,right
-
-            xy += 1;
-            p[txy++] = (f[xy-w-1]+f[xy-w+1]+f[xy+w-1]+f[xy+w+1]+2) >> 2;//diagonal
-            p[txy++] = (f[xy-1]+f[xy+1]+f[xy-w]+f[xy+w]+2) >> 2;//left,right,up,down
-            p[txy]   = f[xy];
-        }
-    }*/
-
-	rgbData = bgr;
-	memcpy(rgb, rgbData, static_cast<size_t>(3 * width * height));
-}
-
-
-void Gui::drawElements(unsigned char* image, int width, int height) {
-	for (auto element : elements) {
-		element->draw(image, width, height);
-	}
-}
-
-void Gui::drawCenterLine(unsigned char* image, int width, int height) {
-	Canvas canvas;
-
-	canvas.width = width;
-	canvas.height = height;
-	canvas.data = image;
-
-	canvas.drawLine(width / 2, 0, width / 2, height - 1);
-}
-
-void Gui::drawMouse(CameraTranslator* cameraTranslator, unsigned char* image, int width, int height) {
-	/*Canvas canvas;
-
-	canvas.width = width;
-	canvas.height = height;
-	canvas.data = image;
-
-	CameraTranslator::CameraPosition distorted = cameraTranslator->distort(mouseX, mouseY);
-	CameraTranslator::CameraPosition undistorted = cameraTranslator->undistort(mouseX, mouseY);
-
-	char buf[256];
-
-	sprintf(buf, "distorted: %dx%d, undistorted: %dx%d", distorted.x, distorted.y, undistorted.x, undistorted.y);
-	canvas.drawText(mouseX, mouseY, buf, 0, 0, 128);*/
-}
-
-bool Gui::isMouseOverElement(int x, int y) {
-	for (auto element : elements) {
-		if (element->contains(x, y)) {
-			return true;
+			nextPicture->markers.push_back({object->x, object->y, object->width, object->height, markerColor});
 		}
-	}
+	};
 
-	return false;
+	nextPicture->markers.clear();
+	addMarkers(result.balls);
+	addMarkers(result.baskets);
+
+	nextPicture->ballCount = (int)result.balls.size();
+	nextPicture->basketCount = (int)result.baskets.size();
+	nextPicture->fps = fps;
+
+	isPictureReady = true;
 }
 
-bool Gui::update(Vision::Result* visionResult) {
-	setFrontImages(rgb, rgbData, visionResult);
+void Gui::applyEdits() {
+	Stroke currentStroke;
+	std::vector<std::function<void()>> currentEdits;
 
-	while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE) != 0) {
-		TranslateMessage(&msg);
-		DispatchMessage(&msg);
+	{
+		std::lock_guard<std::mutex> guard(editsMutex);
 
-		if (msg.message == WM_QUIT) {
+		currentStroke = stroke;
+		stroke.isNew = false;
+		currentEdits.swap(edits);
+	}
+
+	if (currentStroke.isActive || currentStroke.isNew) {
+		paint(currentStroke);
+	}
+
+	for (auto& action : currentEdits) {
+		action();
+	}
+}
+
+void Gui::paint(const Stroke& stroke) {
+	if (isClustering) {
+		clusterer.processFrame(blobber->bgr);
+		blobber->setPixelClusterRange(
+			clusterer.centroids,
+			clusterer.getCentroidIndexAt(stroke.x, stroke.y),
+			clusterer.centroidCount,
+			stroke.color
+		);
+
+		return;
+	}
+
+	ImageProcessor::RGBInfo rgbInfo = ImageProcessor::extractColors(
+		blobber->bgr, width, height, stroke.x, stroke.y, stroke.radius, stroke.spread
+	);
+
+	blobber->setPixelColors(rgbInfo, stroke.color);
+}
+
+// ---------------------------------------------------------------- window
+
+void Gui::run(const std::atomic<bool>& isRunning) {
+	while (isRunning && update()) {}
+
+	endStroke();
+}
+
+/** Draws the window once. Returns false when it was closed. */
+bool Gui::update() {
+	Uint64 startTime = SDL_GetTicks();
+	SDL_Event event;
+
+	while (SDL_PollEvent(&event)) {
+		ImGui_ImplSDL3_ProcessEvent(&event);
+
+		if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
 			return false;
 		}
+
+		if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
+			applyStyle(SDL_GetWindowDisplayScale(window));
+		}
+
+		// Happens for example when reconnecting with Remote Desktop
+		if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+			SDL_DestroyTexture(cameraTexture);
+			SDL_DestroyTexture(classifiedTexture);
+			createTextures();
+
+			ImGui_ImplSDLRenderer3_DestroyDeviceObjects();
+			ImGui_ImplSDLRenderer3_CreateDeviceObjects();
+
+			hasPicture = false;
+		}
+	}
+
+	if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {
+		SDL_Delay(10);
+
+		return true;
+	}
+
+	if (isPictureReady) {
+		std::swap(picture, nextPicture);
+		isPictureReady = false;
+		hasPicture = true;
+
+		uploadPicture();
+	}
+
+	ImGui_ImplSDLRenderer3_NewFrame();
+	ImGui_ImplSDL3_NewFrame();
+	ImGui::NewFrame();
+
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	ImGui::SetNextWindowPos(viewport->WorkPos);
+	ImGui::SetNextWindowSize(viewport->WorkSize);
+	ImGui::Begin("Vision", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse);
+
+	float controlsWidth = ImGui::GetFontSize() * 15;
+
+	ImGui::BeginChild("pictures", ImVec2(-controlsWidth - ImGui::GetStyle().WindowPadding.x, 0), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	drawToolbar();
+	drawViews();
+	drawStatus();
+	ImGui::EndChild();
+
+	ImGui::SameLine(0, ImGui::GetStyle().WindowPadding.x);
+
+	ImGui::BeginChild("controls");
+	drawControls();
+	ImGui::EndChild();
+
+	ImGui::End();
+	ImGui::Render();
+
+	ImGuiIO& io = ImGui::GetIO();
+	SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+	SDL_RenderClear(renderer);
+	ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+	SDL_RenderPresent(renderer);
+
+	// Usually SDL_RenderPresent() waits for the screen, but not while the window is hidden
+	Uint64 duration = SDL_GetTicks() - startTime;
+
+	if (duration < minUpdateTime) {
+		SDL_Delay((Uint32)(minUpdateTime - duration));
 	}
 
 	return true;
 }
 
-void Gui::addMouseListener(MouseListener* listener) {
-	mouseListeners.push_back(listener);
-	auto size = this->mouseListeners.size();
+void Gui::createTextures() {
+	cameraTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+	classifiedTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
 }
 
-void Gui::setFrontImages(unsigned char* rgb, unsigned char* rgbData, Vision::Result* visionResult) {
-	if (clustering) {
-		clusterer->processFrame(rgbData);
-		clusterer->getSegmentedRgb(rgb);
-	}
+void Gui::uploadPicture() {
+	void* pixels;
+	int rowSize;
 
-	DebugRenderer::renderFPS(rgb, fps);
+	if (SDL_LockTexture(cameraTexture, nullptr, &pixels, &rowSize)) {
+		const unsigned char* in = picture->image.data();
 
-	blobber->getSegmentedRgb(segmentedRgb);
+		for (int y = 0; y < height; y++) {
+			auto* out = reinterpret_cast<ImU32*>(static_cast<unsigned char*>(pixels) + y * rowSize);
 
-	//DebugRenderer::renderBlobs(rgb, blobber, width, height);
-	//DebugRenderer::renderBlobs(segmentedRgb, blobber, width, height);
-
-	DebugRenderer::renderBaskets(rgb, visionResult->baskets, blobber);
-	DebugRenderer::renderBalls(rgb, visionResult->balls, blobber);
-
-	drawElements(rgb, width, height);
-	drawElements(segmentedRgb, width, height);
-	drawCenterLine(rgb, width, height);
-	//drawMouse(frontCameraTranslator, rgb, width, height);
-
-	//if (activeWindow == frontClassification || activeWindow == frontRGB) {
-	if (activeWindow == frontRGB || activeWindow == frontClassification) {
-		if (selectedColorName.length() > 0 && !isMouseOverElement(mouseStartX, mouseStartY)) {
-            handleColorThresholding(rgbData, rgb);
-		}
-	}
-
-	frontClassification->setImage(segmentedRgb, true);
-	frontRGB->setImage(rgb, true);
-}
-
-
-void Gui::handleColorThresholding(unsigned char* rgbData, unsigned char* rgb) {
-    if (!clustering) {
-        DebugRenderer::renderBrush(rgb, mouseX, mouseY, brushRadius, mouseDown);
-        DebugRenderer::renderBrush(segmentedRgb, mouseX, mouseY, brushRadius, mouseDown);
-    }
-
-    if (mouseDown) {
-		//ImageProcessor::RGBInfo rgbInfo = ImageProcessor::extractColors(rgbData, width, height, mouseX, mouseY, brushRadius, stdDev);
-		/*ImageProcessor::RGBRange rgbRange = ImageProcessor::extractColorRange(rgbData, width, height, mouseX, mouseY, brushRadius, stdDev);
-        std::cout << "rgbRange " << +rgbRange.minR << " " << +rgbRange.maxR << "; "
-                  << +rgbRange.minG << " " << +rgbRange.maxG << "; "
-                  << +rgbRange.minB << " " << +rgbRange.maxB << " " << std::endl;*/
-
-        if (mouseBtn == MouseListener::MouseBtn::LEFT) {
-            /*unsigned char b = rgb[mouseY * width + mouseX];
-            unsigned char g = rgb[mouseY * width + mouseX + 1];
-            unsigned char r = rgb[mouseY * width + mouseX + 2];
-            blobber->setPixelColor(r, g, b, 1);*/
-
-			/*for (int i = 0; i < rgbInfo.count; i++) {
-				ImageProcessor::RGBColor pixel = rgbInfo.pixels[i];
-				blobber->setPixelColor(pixel.r, pixel.g, pixel.b, 1);
-			}*/
-
-            Blobber::ColorClassState* selectedColor = blobber->getColor(selectedColorName);
-
-            if (selectedColor != nullptr) {
-                if (clustering) {
-                    blobber->setPixelClusterRange(
-                    		clusterer->centroids,
-							clusterer->getCentroidIndexAt(mouseX, mouseY),
-							clusterer->centroidCount,
-							selectedColor->color
-					);
-                } else {
-                    //blobber->setPixelColorRange(rgbRange, selectedColor->color);
-
-                    ImageProcessor::RGBInfo rgbInfo = ImageProcessor::extractColors(rgbData, width, height, mouseX, mouseY, brushRadius, colorSelectionStdDev);
-
-                    for (int i = 0; i < rgbInfo.count; i++) {
-                        ImageProcessor::RGBColor pixel = rgbInfo.pixels[i];
-                        blobber->setPixelColor(pixel.r, pixel.g, pixel.b, selectedColor->color);
-                    }
-
-                    for (int i = 0; i < rgbInfo.count; i++) {
-                        ImageProcessor::RGBColor pixel = rgbInfo.pixels[i];
-                        blobber->fillAdjacentColorPixels(pixel.r, pixel.g, pixel.b, selectedColor->color);
-                    }
-                }
-            }
-		} else if (mouseBtn == MouseListener::MouseBtn::RIGHT) {
-        	if (clustering) {
-				blobber->setPixelClusterRange(
-						clusterer->centroids,
-						clusterer->getCentroidIndexAt(mouseX, mouseY),
-						clusterer->centroidCount,
-						0
-				);
-        	} else {
-				//blobber->setPixelColorRange(rgbRange, 0);
-
-                ImageProcessor::RGBInfo rgbInfo = ImageProcessor::extractColors(rgbData, width, height, mouseX, mouseY, brushRadius, colorSelectionStdDev);
-
-                for (int i = 0; i < rgbInfo.count; i++) {
-                    ImageProcessor::RGBColor pixel = rgbInfo.pixels[i];
-                    blobber->setPixelColor(pixel.r, pixel.g, pixel.b, 0);
-                }
+			for (int x = 0; x < width; x++, in += 3) {
+				out[x] = 0xFF000000u | in[2] << 16 | in[1] << 8 | in[0];
 			}
-		} else if (mouseBtn == MouseListener::MouseBtn::MIDDLE) {
-            blobber->clearColor(selectedColorName);
 		}
+
+		SDL_UnlockTexture(cameraTexture);
 	}
 
-    if (prevMouseDown && !mouseDown) {
-        std::cout << "MOUSE UP" << std::endl;
-        blobber->createHistoryEntry();
-    }
+	if (SDL_LockTexture(classifiedTexture, nullptr, &pixels, &rowSize)) {
+		const unsigned char* in = picture->classes.data();
 
-    prevMouseDown = mouseDown;
-}
+		for (int y = 0; y < height; y++, in += width) {
+			auto* out = reinterpret_cast<ImU32*>(static_cast<unsigned char*>(pixels) + y * rowSize);
 
-void Gui::handleElements() {
-	Element* element;
-
-	for (auto i : elements) {
-		element = i;
-
-		if (element->contains(mouseStartX, mouseStartY) && element->contains(mouseX, mouseY)) {
-			onElementClick(element);
-			break;
-		}
-	}
-}
-
-void Gui::onElementClick(Element* element) {
-	auto* button = dynamic_cast<Button*>(element);
-	bool unset = false;
-
-	if (button != nullptr) {
-		if (Util::duration(button->lastInteractionTime) < 0.2) {
-			return;
-		}
-
-		button->lastInteractionTime = Util::millitime();
-
-		if (button->type == ButtonType::selectColor) {
-			std::cout << "! Button '" << button->text << "' clicked" << std::endl;
-
-			if (button->type == 1) {
-				if (button->text != selectedColorName) {
-					selectedColorName = button->text;
-
-					clearSelectedBtn->setVisible(true);
-				} else {
-					selectedColorName = "";
-					unset = true;
-
-					clearSelectedBtn->setVisible(false);
-				}
+			for (int x = 0; x < width; x++) {
+				out[x] = in[x] < COLOR_COUNT ? palette[in[x]] : palette[0];
 			}
+		}
 
-			Element* el;
-			Button* btn;
-
-			for (auto element : elements) {
-				el = element;
-				btn = dynamic_cast<Button*>(el);
-
-				if (btn == nullptr) {
-					continue;
-				}
-
-				if (btn == button) {
-					btn->active = !unset;
-				} else {
-					btn->active = false;
-				}
-			}
-		} else if (button->type == ButtonType::clearAll) {
-            blobber->clearColors();
-            blobber->createHistoryEntry();
-		} else if (button->type == ButtonType::clearColor) {
-            blobber->clearColor(selectedColorName);
-            blobber->createHistoryEntry();
-		} else if (button->type == ButtonType::quit) {
-			quitRequested = true;
-		} else if (button->type == ButtonType::toggleClustering) {
-		    clustering = !clustering;
-		    button->active = clustering;
-		} else if (button->type == ButtonType::decreaseClusters) {
-			clusterer->setCentroidCount(std::max(clusterer->centroidCount - 1, 1));
-			centroidCountButton->text = std::to_string(clusterer->centroidCount);
-		} else if (button->type == ButtonType::increaseClusters) {
-			clusterer->setCentroidCount(clusterer->centroidCount + 1);
-			centroidCountButton->text = std::to_string(clusterer->centroidCount);
-		} else if (button->type == ButtonType::undo) {
-            std::cout << "! UNDO" << std::endl;
-            blobber->undo();
-        } else if (button->type == ButtonType::save) {
-            std::cout << "! Save" << std::endl;
-            blobber->saveColors("colors.dat");
-        } else if (button->type == ButtonType::decreaseStdDev) {
-            colorSelectionStdDev = std::max(colorSelectionStdDev - 1, 1.0f);
-            colorSelectionStdDevButton->text = Util::floatToString(colorSelectionStdDev, 1);
-        } else if (button->type == ButtonType::increaseStdDev) {
-            colorSelectionStdDev += 1;
-            colorSelectionStdDevButton->text = Util::floatToString(colorSelectionStdDev, 1);
-        }
+		SDL_UnlockTexture(classifiedTexture);
 	}
 }
 
-
-
-void Gui::onMouseMove(int x, int y, DisplayWindow* win) {
-	mouseX = x;
-	mouseY = y;
-
-	activeWindow = win;
-}
-
-void Gui::onMouseDown(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win) {
-    std::cout << "onMouseDown " << +x << " " << +y << std::endl;
-    mouseStartX = x;
-    mouseStartY = y;
-
-    mouseDown = true;
-	mouseBtn = btn;
-
-	activeWindow = win;
-}
-
-void Gui::onMouseUp(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win) {
-    std::cout << "onMouseUp " << +x << " " << +y << std::endl;
-	mouseDown = false;
-	mouseBtn = btn;
-
-	activeWindow = win;
-
-	handleElements();
-
-    mouseStartX = -1;
-    mouseStartY = -1;
-}
-
-void Gui::onMouseWheel(int delta, DisplayWindow* win) {
-	brushRadius += delta / 120 * 5;
-
-	if (brushRadius < 2) {
-		brushRadius = 2;
+void Gui::drawToolbar() {
+	if (choiceButton("Camera", layout == Layout::camera)) {
+		layout = Layout::camera;
 	}
 
-	activeWindow = win;
-}
+	ImGui::SameLine();
 
-void Gui::emitMouseDown(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win) {
-    for (auto mouseListener : mouseListeners) {
-		mouseListener->onMouseDown(x, y, btn, win);
+	if (choiceButton("Classified", layout == Layout::classified)) {
+		layout = Layout::classified;
 	}
-}
 
-void Gui::emitMouseUp(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win) {
-    for (auto mouseListener : mouseListeners) {
-		mouseListener->onMouseUp(x, y, btn, win);
+	ImGui::SameLine();
+
+	if (choiceButton("Both", layout == Layout::both)) {
+		layout = Layout::both;
 	}
-}
 
-void Gui::emitMouseMove(int x, int y, DisplayWindow* win) {
-	for (auto mouseListener : mouseListeners) {
-		mouseListener->onMouseMove(x, y, win);
+	ImGui::SameLine(0, ImGui::GetFontSize() * 2);
+
+	if (ImGui::Button("-", ImVec2(ImGui::GetFrameHeight(), 0))) {
+		setZoom(zoom / zoomStep, center);
+	}
+
+	ImGui::SameLine();
+
+	// Centered in a fixed width so that the buttons stay in place
+	std::string zoomText = std::to_string(std::lround(zoom * 100)) + "%";
+	float zoomTextWidth = ImGui::CalcTextSize("0000%").x;
+	float zoomTextStart = ImGui::GetCursorPosX();
+
+	ImGui::SetCursorPosX(zoomTextStart + (zoomTextWidth - ImGui::CalcTextSize(zoomText.c_str()).x) / 2);
+	ImGui::TextUnformatted(zoomText.c_str());
+	ImGui::SameLine(zoomTextStart + zoomTextWidth + ImGui::GetStyle().ItemSpacing.x);
+
+	if (ImGui::Button("+", ImVec2(ImGui::GetFrameHeight(), 0))) {
+		setZoom(zoom * zoomStep, center);
+	}
+
+	ImGui::SameLine();
+
+	if (choiceButton("Fit", isFitted)) {
+		isFitted = true;
+	}
+
+	if (hasPicture) {
+		char text[64];
+		snprintf(
+			text, sizeof(text), "%d fps   %d %s   %d %s", picture->fps,
+			picture->ballCount, picture->ballCount == 1 ? "ball" : "balls",
+			picture->basketCount, picture->basketCount == 1 ? "basket" : "baskets"
+		);
+
+		ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(text).x);
+		ImGui::TextUnformatted(text);
 	}
 }
 
-void Gui::emitMouseWheel(int delta, DisplayWindow* win) {
-    for (auto mouseListener : mouseListeners) {
-		mouseListener->onMouseWheel(delta, win);
+void Gui::drawViews() {
+	ImVec2 position = ImGui::GetCursorScreenPos();
+	ImVec2 size = ImGui::GetContentRegionAvail();
+	float gap = ImGui::GetStyle().ItemSpacing.x;
+
+	size.x = std::max(size.x, 1.0f);
+	size.y = std::max(size.y - ImGui::GetTextLineHeight() - ImGui::GetStyle().ItemSpacing.y, 1.0f);
+
+	std::vector<View> views;
+	ImVec2 viewSize = size;
+
+	if (layout == Layout::both) {
+		ImVec2 besideSize((size.x - gap) / 2, size.y);
+		ImVec2 belowSize(size.x, (size.y - gap) / 2);
+		bool isBeside = getFittedZoom(besideSize, width, height) >= getFittedZoom(belowSize, width, height);
+
+		viewSize = isBeside ? besideSize : belowSize;
+		views.push_back({"Camera", cameraTexture, position});
+		views.push_back({"Classified", classifiedTexture, position + (isBeside ? ImVec2(viewSize.x + gap, 0) : ImVec2(0, viewSize.y + gap))});
+	} else if (layout == Layout::camera) {
+		views.push_back({"Camera", cameraTexture, position});
+	} else {
+		views.push_back({"Classified", classifiedTexture, position});
 	}
+
+	fittedZoom = getFittedZoom(viewSize, width, height);
+	isMouseOverPicture = false;
+
+	ImGui::PushID("views");
+
+	for (const View& view : views) {
+		handleViewInput(view, viewSize);
+	}
+
+	ImGui::PopID();
+
+	if (isFitted || zoom < fittedZoom) {
+		isFitted = true;
+		zoom = fittedZoom;
+		center = ImVec2((float)width / 2, (float)height / 2);
+	}
+
+	// The picture can be moved around freely, but not out of sight
+	center.x = std::clamp(center.x, 0.0f, (float)width);
+	center.y = std::clamp(center.y, 0.0f, (float)height);
+
+	for (const View& view : views) {
+		drawView(view, viewSize);
+	}
+
+	ImGui::SetCursorScreenPos(position + ImVec2(0, size.y + ImGui::GetStyle().ItemSpacing.y));
 }
 
-Gui::Element::Element() : lastInteractionTime(0.0) {
+void Gui::handleViewInput(const View& view, const ImVec2& size) {
+	const ImGuiIO& io = ImGui::GetIO();
 
-}
+	ImGui::SetCursorScreenPos(view.position);
+	ImGui::InvisibleButton(view.name, size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 
-Gui::Button::Button(std::string text, int x, int y, int width, int type, bool visible, void* data) : Element(), text(text), x(x), y(y), width(width), type(type), visible(visible), data(data), over(false), active(false) {
+	bool isHovered = ImGui::IsItemHovered();
+	bool isActive = ImGui::IsItemActive();
 
-}
+	if (ImGui::IsItemDeactivated()) {
+		endStroke();
+	}
 
-void Gui::Button::draw(unsigned char* image, int imageWidth, int imageHeight) {
-
-    if (!visible) {
+	if (!hasPicture || (!isHovered && !isActive)) {
 		return;
 	}
 
-	canvas.width = imageWidth;
-	canvas.height = imageHeight;
-	canvas.data = image;
+	ImVec2 position = center + (io.MousePos - view.position - size / 2) / zoom;
 
-	if (active) {
-	    canvas.fillBox(x, y, getWidth(), getHeight(), 255, 0, 0);
-		canvas.drawBox(x, y, getWidth(), getHeight(), 255, over ? 0 : 255, over ? 0 : 255);
-		canvas.drawText(x + 6, y + 4, text, 255, 255, 255, false);
-	} else {
-		canvas.drawBox(x, y, getWidth(), getHeight(), over ? 255 : 0, 0, over ? 0 : 255);
-		canvas.drawText(x + 6, y + 4, text, over ? 255 : 0, 0, over ? 0 : 255, false);
+	if (isHovered && io.MouseWheel != 0) {
+		if (io.KeyCtrl) {
+			brushRadius = std::clamp(brushRadius + (int)std::lround(io.MouseWheel * 5), minBrushRadius, maxBrushRadius);
+		} else {
+			setZoom(zoom * std::pow(zoomStep, io.MouseWheel), position);
+		}
+	}
+
+	isMouseOverPicture = position.x >= 0 && position.y >= 0 && position.x < (float)width && position.y < (float)height;
+	mouse = position;
+
+	if (!isActive) {
+		return;
+	}
+
+	bool isLeftDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+	bool isRightDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || (tool == Tool::move && isLeftDown)) {
+		center -= io.MouseDelta / zoom;
+	} else if (tool != Tool::move && (isLeftDown || isRightDown)) {
+		std::lock_guard<std::mutex> guard(editsMutex);
+
+		stroke.isActive = true;
+		stroke.isNew = stroke.isNew || !isPainting;
+		stroke.color = tool == Tool::paint && !isRightDown ? selectedColor : 0;
+		stroke.x = std::clamp((int)position.x, 0, width - 1);
+		stroke.y = std::clamp((int)position.y, 0, height - 1);
+		stroke.radius = brushRadius;
+		stroke.spread = colorSpread;
+
+		isPainting = true;
 	}
 }
 
-int Gui::Button::getWidth() {
-	if (width != 0) {
-		return width;
-	} else {
-		return text.length() * 9 + 6 * 2;
-	}
-}
+void Gui::drawView(const View& view, const ImVec2& size) {
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	ImVec2 middle = view.position + size / 2;
+	float lineWidth = std::max(ImGui::GetFontSize() / 8, 1.0f);
 
-int Gui::Button::getHeight() {
-	return 16;
-}
+	auto toScreen = [&](float x, float y) { return middle + (ImVec2(x, y) - center) * zoom; };
 
-void Gui::Button::onMouseMove(int x, int y, DisplayWindow* win) {
-	over = contains(x, y);
-}
+	drawList->PushClipRect(view.position, view.position + size, true);
+	drawList->AddRectFilled(view.position, view.position + size, IM_COL32(14, 15, 18, 255));
 
-bool Gui::Button::contains(int px, int py) {
-	return px >= x
-		   && px <= x + getWidth()
-		   && py >= y
-		   && py <= y + getHeight();
-}
+	if (hasPicture) {
+		bool isPixelated = zoom >= pixelatedZoom;
 
-LRESULT CALLBACK WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-	switch(msg) {
-		case WM_CREATE:
-			//SetWindowLong(hWnd, GWL_USERDATA, LONG(LPCREATESTRUCT(lParam)->lpCreateParams));
-			SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(LPCREATESTRUCT(lParam)->lpCreateParams));
-			//SetWindowLongPtr(hWnd, GWLP_USERDATA, lParam);
-			break;
+		// Only the visible part, because renderers can't handle the size of the whole picture when it is zoomed in
+		ImVec2 pictureSize((float)width, (float)height);
+		ImVec2 visibleStart = center - size / zoom / 2;
+		ImVec2 visibleEnd = center + size / zoom / 2;
 
-		case WM_DESTROY:
-			PostQuitMessage(0);
-			printf("Destroy\n");
+		visibleStart = ImVec2(std::max(visibleStart.x, 0.0f), std::max(visibleStart.y, 0.0f));
+		visibleEnd = ImVec2(std::min(visibleEnd.x, pictureSize.x), std::min(visibleEnd.y, pictureSize.y));
 
-			return 0;
-			break;
+		if (isPixelated) {
+			drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerNearest, nullptr);
+		}
 
-		default:
-			//DisplayWindow* displayWindow = (DisplayWindow*)GetWindowLong(hWnd, GWL_USERDATA);
-			auto* displayWindow = (DisplayWindow*)GetWindowLongPtr(hWnd, GWLP_USERDATA);
+		drawList->AddImage(
+			(ImTextureID)(intptr_t)view.texture,
+			toScreen(visibleStart.x, visibleStart.y), toScreen(visibleEnd.x, visibleEnd.y),
+			visibleStart / pictureSize, visibleEnd / pictureSize
+		);
 
-			if (displayWindow != nullptr) {
-				return displayWindow->handleMessage(hWnd, msg, wParam, lParam);
+		if (isPixelated) {
+			drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear, nullptr);
+		}
+
+		drawList->AddLine(toScreen((float)width / 2, 0), toScreen((float)width / 2, (float)height), IM_COL32(255, 60, 60, 150), lineWidth / 2);
+
+		for (const Marker& marker : picture->markers) {
+			ImVec2 topLeft = toScreen((float)marker.x - (float)marker.width / 2, (float)marker.y - (float)marker.height / 2);
+			ImVec2 bottomRight = toScreen((float)marker.x + (float)marker.width / 2, (float)marker.y + (float)marker.height / 2);
+
+			drawList->AddRect(topLeft, bottomRight, outlineColor, 0, 0, lineWidth * 1.5f);
+			drawList->AddRect(topLeft, bottomRight, marker.color, 0, 0, lineWidth);
+		}
+
+		if (isMouseOverPicture && tool != Tool::move) {
+			ImVec2 position = toScreen(mouse.x, mouse.y);
+
+			if (isClusteringSelected) {
+				float length = ImGui::GetFontSize() / 2;
+
+				for (float thickness : {lineWidth * 2, lineWidth}) {
+					ImU32 color = thickness > lineWidth ? outlineColor : IM_COL32_WHITE;
+
+					drawList->AddLine(position - ImVec2(length, 0), position + ImVec2(length, 0), color, thickness);
+					drawList->AddLine(position - ImVec2(0, length), position + ImVec2(0, length), color, thickness);
+				}
 			} else {
-				return DefWindowProc(hWnd, msg, wParam, lParam);
+				float radius = (float)brushRadius * zoom;
+
+				drawList->AddCircle(position, radius, outlineColor, 0, lineWidth * 2);
+				drawList->AddCircle(position, radius, isPainting ? accentHoverColor : IM_COL32_WHITE, 0, lineWidth);
 			}
-			break;
+		}
+	} else {
+		const char* text = "No picture from the camera";
+
+		drawList->AddText(middle - ImGui::CalcTextSize(text) / 2, mutedTextColor, text);
 	}
 
-	return 0;
+	ImVec2 padding = ImGui::GetStyle().FramePadding / 2;
+	ImVec2 labelPosition = view.position + ImVec2(padding.x, padding.x);
+
+	drawList->AddRectFilled(labelPosition, labelPosition + ImGui::CalcTextSize(view.name) + padding * 2, outlineColor, ImGui::GetStyle().FrameRounding);
+	drawList->AddText(labelPosition + padding, IM_COL32_WHITE, view.name);
+	drawList->PopClipRect();
+}
+
+void Gui::drawStatus() {
+	ImGui::PushStyleColor(ImGuiCol_Text, mutedTextColor);
+
+	if (hasPicture && isMouseOverPicture) {
+		int index = (int)mouse.y * width + (int)mouse.x;
+		const unsigned char* pixel = &picture->image[index * 3];
+		const char* colorName = getColorName(picture->classes[index]);
+
+		ImGui::Text(
+			"x %d, y %d   red %d, green %d, blue %d   %s",
+			(int)mouse.x, (int)mouse.y, pixel[2], pixel[1], pixel[0], colorName != nullptr ? colorName : "no color"
+		);
+	} else if (tool == Tool::move) {
+		ImGui::TextUnformatted("Wheel: zoom   Drag: move   Pick a color to paint");
+	} else {
+		ImGui::TextUnformatted("Wheel: zoom   Middle button: move   Ctrl + wheel: brush size   Right button: erase");
+	}
+
+	ImGui::PopStyleColor();
+}
+
+void Gui::drawControls() {
+	ImGuiStyle& style = ImGui::GetStyle();
+
+	for (int i = 1; i < COLOR_COUNT; i++) {
+		if (getColorName(i) == nullptr) {
+			continue;
+		}
+
+		ImVec2 position = ImGui::GetCursorScreenPos();
+		std::string name = getColorName(i);
+		name[0] = (char)toupper(name[0]);
+
+		ImGui::PushID(i);
+
+		if (choiceButton("##color", selectedColor == i, ImVec2(-1, 0))) {
+			selectColor(i);
+		}
+
+		ImGui::PopID();
+
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		ImVec2 swatchPosition = position + ImVec2(style.FramePadding.x, style.FramePadding.y);
+		ImVec2 swatchSize(ImGui::GetFontSize(), ImGui::GetFontSize());
+		Blobber::ColorClassState* color = blobber->getColor(Blobber::BlobColor(i));
+
+		drawList->AddRectFilled(swatchPosition, swatchPosition + swatchSize, IM_COL32(color->r, color->g, color->b, 255), style.FrameRounding / 2);
+		drawList->AddRect(swatchPosition, swatchPosition + swatchSize, IM_COL32(255, 255, 255, 120), style.FrameRounding / 2);
+		drawList->AddText(swatchPosition + ImVec2(swatchSize.x + style.FramePadding.x, 0), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+	}
+
+	ImGui::Dummy(ImVec2(0, style.ItemSpacing.y));
+
+	float toolWidth = getSharedWidth(3);
+
+	if (choiceButton("Move", tool == Tool::move, ImVec2(toolWidth, 0))) {
+		tool = Tool::move;
+	}
+
+	ImGui::SameLine();
+
+	if (choiceButton("Paint", tool == Tool::paint, ImVec2(toolWidth, 0))) {
+		selectColor(selectedColor != 0 ? selectedColor : (int)Blobber::BlobColor::green);
+	}
+
+	ImGui::SameLine();
+
+	if (choiceButton("Erase", tool == Tool::erase, ImVec2(toolWidth, 0))) {
+		tool = Tool::erase;
+	}
+
+	ImGui::BeginDisabled(isClusteringSelected);
+	ImGui::TextUnformatted("Brush size");
+	ImGui::SetNextItemWidth(-1);
+	ImGui::SliderInt("##brushSize", &brushRadius, minBrushRadius, maxBrushRadius, "%d px", ImGuiSliderFlags_AlwaysClamp);
+
+	ImGui::TextUnformatted("Color spread");
+	ImGui::SetNextItemWidth(-1);
+	ImGui::SliderFloat("##colorSpread", &colorSpread, 1.0f, 10.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::SetItemTooltip("How far a color under the brush may be from the average and still be included");
+	ImGui::EndDisabled();
+
+	if (ImGui::Checkbox("Group similar colors", &isClusteringSelected)) {
+		edit([this, isSelected = isClusteringSelected] { isClustering = isSelected; });
+	}
+
+	ImGui::SetItemTooltip("Paint or erase all pixels of a similar color with one click");
+
+	if (isClusteringSelected) {
+		ImGui::SetNextItemWidth(-1);
+		ImGui::SliderInt("##clusterCount", &clusterCount, 1, 64, "%d groups", ImGuiSliderFlags_AlwaysClamp);
+
+		if (ImGui::IsItemDeactivatedAfterEdit()) {
+			edit([this, count = clusterCount] { clusterer.setCentroidCount(count); });
+		}
+	}
+
+	ImGui::Dummy(ImVec2(0, style.ItemSpacing.y));
+
+	float actionWidth = getSharedWidth(2);
+
+	if (ImGui::Button("Undo", ImVec2(actionWidth, 0)) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal)) {
+		edit([this] { blobber->undo(); });
+	}
+
+	ImGui::SetItemTooltip("Ctrl + Z");
+	ImGui::SameLine();
+
+	if (ImGui::Button("Clear all", ImVec2(actionWidth, 0))) {
+		edit([this] {
+			blobber->clearColors();
+			blobber->createHistoryEntry();
+		});
+	}
+
+	ImGui::BeginDisabled(selectedColor == 0);
+
+	std::string clearLabel = selectedColor != 0 ? std::string("Clear ") + getColorName(selectedColor) : "Clear selected";
+
+	if (ImGui::Button((clearLabel + "###clearSelected").c_str(), ImVec2(-1, 0))) {
+		edit([this, color = (unsigned char)selectedColor] {
+			blobber->clearColor(color);
+			blobber->createHistoryEntry();
+		});
+	}
+
+	ImGui::EndDisabled();
+
+	if (choiceButton("Save colors", true, ImVec2(-1, 0)) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
+		edit([this] {
+			isSaveFailed = !blobber->saveColors("colors.dat");
+			saveCount++;
+		});
+	}
+
+	ImGui::SetItemTooltip("Ctrl + S");
+
+	if (shownSaveCount != saveCount) {
+		shownSaveCount = saveCount;
+		saveMessageEndTime = ImGui::GetTime() + 3;
+	}
+
+	if (ImGui::GetTime() < saveMessageEndTime) {
+		ImGui::TextUnformatted(isSaveFailed ? "Saving failed" : "Saved");
+	}
+}
+
+void Gui::setZoom(float newZoom, const ImVec2& fixedPoint) {
+	newZoom = std::clamp(newZoom, fittedZoom, std::max(fittedZoom, maxZoom));
+
+	center = fixedPoint + (center - fixedPoint) * (zoom / newZoom);
+	zoom = newZoom;
+	isFitted = newZoom <= fittedZoom;
+}
+
+void Gui::selectColor(int color) {
+	selectedColor = color;
+	tool = Tool::paint;
+}
+
+void Gui::edit(std::function<void()> action) {
+	std::lock_guard<std::mutex> guard(editsMutex);
+
+	edits.push_back(std::move(action));
+}
+
+void Gui::endStroke() {
+	if (!isPainting) {
+		return;
+	}
+
+	isPainting = false;
+
+	{
+		std::lock_guard<std::mutex> guard(editsMutex);
+
+		stroke.isActive = false;
+	}
+
+	edit([this] { blobber->createHistoryEntry(); });
+}
+
+const char* Gui::getColorName(int color) {
+	return color < COLOR_COUNT ? blobber->getColor(Blobber::BlobColor(color))->name : nullptr;
 }

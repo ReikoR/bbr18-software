@@ -11,6 +11,8 @@
 
 const int Blobber::COLORS_LOOKUP_SIZE = 0x1000000;
 
+static const int colorBlockSize = 4;
+
 Blobber::Blobber() {
 	bpp = 1;
 	width = 1280;
@@ -136,7 +138,7 @@ void Blobber::setColors(unsigned char *data) {
 }
 
 void Blobber::setPixelColor(unsigned char r, unsigned char g, unsigned char b, unsigned char color) {
-    unsigned char blockSize = 4;
+    unsigned char blockSize = colorBlockSize;
     unsigned char firstR = (r / blockSize) * blockSize;
     unsigned char firstG = (g / blockSize) * blockSize;
     unsigned char firstB = (b / blockSize) * blockSize;
@@ -150,6 +152,35 @@ void Blobber::setPixelColor(unsigned char r, unsigned char g, unsigned char b, u
     }
 
     hasLookupChanged = true;
+}
+
+void Blobber::setPixelColors(const ImageProcessor::RGBInfo& rgbInfo, unsigned char color) {
+    // setPixelColor() sets a whole block of colors and most pixels share a block, so one pixel of each block is enough
+    const int blocksPerChannel = 256 / colorBlockSize;
+    std::vector<bool> isBlockAdded(blocksPerChannel * blocksPerChannel * blocksPerChannel);
+    std::vector<ImageProcessor::RGBColor> pixels;
+
+    for (unsigned long long i = 0; i < rgbInfo.count; i++) {
+        ImageProcessor::RGBColor pixel = rgbInfo.pixels[i];
+        auto isAdded = isBlockAdded[
+            (pixel.r / colorBlockSize * blocksPerChannel + pixel.g / colorBlockSize) * blocksPerChannel + pixel.b / colorBlockSize
+        ];
+
+        if (!isAdded) {
+            isAdded = true;
+            pixels.push_back(pixel);
+        }
+    }
+
+    for (auto pixel : pixels) {
+        setPixelColor(pixel.r, pixel.g, pixel.b, color);
+    }
+
+    if (color != BlobColor::unknown) {
+        for (auto pixel : pixels) {
+            fillAdjacentColorPixels(pixel.r, pixel.g, pixel.b, color);
+        }
+    }
 }
 
 void Blobber::setPixelColorRange(ImageProcessor::RGBRange rgbRange, unsigned char color) {
@@ -166,6 +197,8 @@ void Blobber::setPixelColorRange(ImageProcessor::RGBRange rgbRange, unsigned cha
 
 void Blobber::setPixelClusterRange(unsigned char *centroids, int centroidIndex, int centroidCount, unsigned char color) {
 	openCLCompute->generateLookupTable(centroids, colors_lookup, centroidIndex, centroidCount, color);
+
+    hasLookupChanged = true;
 }
 
 // Shortest distance from (0, 0, 0) to the line segment between a and b

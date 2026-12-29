@@ -6,6 +6,7 @@
 #include "HubCom.h"
 #include <string>
 #include <json.hpp>
+#include <atomic>
 
 class XimeaCamera;
 class Blobber;
@@ -32,6 +33,7 @@ public:
 
 private:
 	void loadConf();
+	void runMainLoop();
 	void setupXimeaCamera(std::string name, XimeaCamera* camera);
 
 	XimeaCamera* frontCamera;
@@ -44,7 +46,7 @@ private:
 
 	nlohmann::json conf;
 
-	bool running;
+	std::atomic<bool> running;
 	float dt;
 	double lastStepTime;
 	float totalTime;

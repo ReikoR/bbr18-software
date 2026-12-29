@@ -1,150 +1,143 @@
 #ifndef GUI_H
 #define GUI_H
 
-#define _WINSOCKAPI_
-#include <windows.h>
-
-#include "DisplayWindow.h"
-#include "Canvas.h"
-#include "MouseListener.h"
-#include "Config.h"
-#include "BaseCamera.h"
+#include "Blobber.h"
+#include "Clusterer.h"
 #include "Vision.h"
-#include <vector>
+#include <imgui.h>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
 
-class CameraTranslator;
-class Command;
-class Vision;
-class Blobber;
-class Clusterer;
-class ParticleFilterLocalizer;
+struct SDL_Renderer;
+struct SDL_Texture;
+struct SDL_Window;
 
-class Gui : public MouseListener {
-    enum ButtonType {
-        unknown,
-        selectColor,
-        clearAll,
-        clearColor,
-        quit,
-        toggleClustering,
-        increaseClusters,
-        decreaseClusters,
-        undo,
-        increaseStdDev,
-        decreaseStdDev,
-        save
-    };
-
+/**
+ * Window for viewing the camera picture and for editing the colors.
+ *
+ * The window is drawn on the main thread while vision runs on its own thread, so that drawing doesn't slow vision down.
+ * Only the vision thread uses the blobber: it hands over pictures and carries out the edits between two frames.
+ */
+class Gui {
 public:
-	class Element : public MouseListener {
-	public:
-		Element();
-		virtual void draw(unsigned char* image, int imageWidth = Config::cameraWidth, int imageHeight = Config::cameraHeight) = 0;
-		virtual bool contains(int x, int y) { return false; };
-		Canvas canvas;
-		double lastInteractionTime;
-	};
-
-	class Button : public Element {
-	public:
-		Button(std::string text, int x, int y, int width = 0, int type = 0, bool visible = true, void* data = NULL);
-		void draw(unsigned char* image, int imageWidth = Config::cameraWidth, int imageHeight = Config::cameraHeight);
-		bool contains(int x, int y);
-		void onMouseMove(int x, int y, DisplayWindow* win);
-		void setVisible(bool visible) { this->visible = visible; }
-
-		std::string text;
-		int x;
-		int y;
-		int width;
-		int type;
-		void* data;
-		bool active;
-		bool visible;
-
-
-	private:
-		int getWidth();
-		int getHeight();
-
-		bool over;
-	};
-
-	//Gui(HINSTANCE instance, CameraTranslator* frontCameraTranslator, CameraTranslator* rearCameraTranslator, Blobber* blobberFront, Blobber* blobberRear, int width, int height);
-	Gui(HINSTANCE instance, Blobber* blobber, int width, int height);
+	Gui(Blobber* blobber, int width, int height);
 	~Gui();
 
-	DisplayWindow* createWindow(int width, int height, std::string name);
-	Button* createButton(std::string text, int x, int y, int width = 0, ButtonType type = ButtonType::unknown, bool visible = true, void* data = NULL);
+	/** Main thread: shows the window until it is closed or isRunning becomes false */
+	void run(const std::atomic<bool>& isRunning);
 
-	unsigned char* rgb;
+	/**
+	 * Vision thread: prepares the next picture for the window.
+	 * Returns its image for drawing debug markers, or nullptr if the window is still busy with the previous picture.
+	 */
+	unsigned char* beginPicture();
 
-	void processFrame(unsigned char* bgr);
-	void drawElements(unsigned char* image, int width, int height);
-	void drawCenterLine(unsigned char* image, int width, int height);
-	void drawMouse(CameraTranslator* cameraTranslator, unsigned char* image, int width, int height);
-	bool isMouseOverElement(int x, int y);
-	bool update(Vision::Result* visionResult);
-	bool isQuitRequested() { return quitRequested; }
-	void addMouseListener(MouseListener* listener);
-	void setFps(int fps) { this->fps = fps; };
-	void setFrontImages(unsigned char* rgb, unsigned char* yuyv, unsigned char* dataY, unsigned char* dataU, unsigned char* dataV, unsigned char* classification);
-	void setFrontImages(unsigned char* rgb, unsigned char* rgbData, Vision::Result* visionResult);
-	void setRearImages(unsigned char* rgb, unsigned char* yuyv, unsigned char* dataY, unsigned char* dataU, unsigned char* dataV, unsigned char* classification);
-	void onMouseMove(int x, int y, DisplayWindow* win);
-	void onMouseDown(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win);
-	void onMouseUp(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win);
-	void onMouseWheel(int delta, DisplayWindow* win);
-	void emitMouseDown(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win);
-	void emitMouseUp(int x, int y, MouseListener::MouseBtn btn, DisplayWindow* win);
-	void emitMouseMove(int x, int y, DisplayWindow* win);
-	void emitMouseWheel(int delta, DisplayWindow* win);
+	/** Vision thread: hands the picture from beginPicture() over to the window */
+	void endPicture(const Vision::Result& result, int fps);
+
+	/** Vision thread: carries out the edits made in the window */
+	void applyEdits();
 
 private:
-	//void handleColorThresholding(unsigned char* dataY, unsigned char* dataU, unsigned char* dataV, unsigned char* rgb, unsigned char* classification);
-	void handleColorThresholding(unsigned char* rgbData, unsigned char* rgb);
-	void handleElements();
-	void onElementClick(Element* element);
+	enum class Layout { camera, classified, both };
+	enum class Tool { move, paint, erase };
 
-	HINSTANCE instance;
-	MSG msg;
-	std::vector<MouseListener*> mouseListeners;
-	std::vector<DisplayWindow*> windows;
-	DisplayWindow* frontRGB;
-	DisplayWindow* frontClassification;
-	//DisplayWindow* rearRGB;
-	//DisplayWindow* frontClassification;
-	//DisplayWindow* rearClassification;
-	DisplayWindow* activeWindow;
-	//CameraTranslator* frontCameraTranslator;
-	//CameraTranslator* rearCameraTranslator;
-	//Blobber* blobberFront;
-	//Blobber* blobberRear;
+	struct Marker {
+		int x, y, width, height;
+		ImU32 color;
+	};
+
+	struct Picture {
+		std::vector<unsigned char> image; // BGR
+		std::vector<unsigned char> classes; // color index of each pixel
+		std::vector<Marker> markers;
+		int ballCount = 0;
+		int basketCount = 0;
+		int fps = 0;
+	};
+
+	struct Stroke {
+		bool isActive = false; // mouse button is down
+		bool isNew = false; // makes sure that also a quick click paints once
+		unsigned char color = 0;
+		int x = 0, y = 0;
+		int radius = 0;
+		float spread = 0.0f;
+	};
+
+	struct View {
+		const char* name;
+		SDL_Texture* texture;
+		ImVec2 position;
+	};
+
 	Blobber* blobber;
-	Clusterer* clusterer;
-	Button* clearSelectedBtn;
-	Button* centroidCountButton;
-	Button* colorSelectionStdDevButton;
-	std::vector<Element*> elements;
-	std::string selectedColorName;
 	int width;
 	int height;
-	int fps;
-	int mouseX;
-	int mouseY;
-	int mouseStartX;
-	int mouseStartY;
-	bool mouseDown;
-	bool prevMouseDown;
-	bool quitRequested;
-	bool clustering;
-	MouseListener::MouseBtn mouseBtn;
-	int brushRadius;
-	unsigned char* segmentedRgb;
 
-	unsigned char* rgbData;
-    float colorSelectionStdDev;
+	// Owned by the vision thread while isPictureReady is false and by the window while it is true
+	std::unique_ptr<Picture> nextPicture;
+	std::atomic<bool> isPictureReady;
+
+	// Shared between the threads
+	std::mutex editsMutex;
+	Stroke stroke;
+	std::vector<std::function<void()>> edits;
+	std::atomic<int> saveCount;
+	std::atomic<bool> isSaveFailed;
+
+	// Vision thread
+	Clusterer clusterer;
+	bool isClustering;
+
+	void paint(const Stroke& stroke);
+
+	// Window
+	SDL_Window* window;
+	SDL_Renderer* renderer;
+	SDL_Texture* cameraTexture;
+	SDL_Texture* classifiedTexture;
+	ImU32 palette[COLOR_COUNT];
+	std::unique_ptr<Picture> picture;
+	bool hasPicture;
+
+	Layout layout;
+	float zoom; // window pixels per camera pixel
+	float fittedZoom; // zoom at which the whole picture fits
+	bool isFitted;
+	ImVec2 center; // point of the picture that is in the middle of the view
+
+	Tool tool;
+	int selectedColor; // 0 when none is selected
+	int brushRadius;
+	float colorSpread;
+	bool isClusteringSelected;
+	int clusterCount;
+	bool isPainting;
+	bool isMouseOverPicture;
+	ImVec2 mouse; // position in the picture
+
+	int shownSaveCount;
+	double saveMessageEndTime;
+
+	bool update();
+	void createTextures();
+	void uploadPicture();
+	void drawToolbar();
+	void drawViews();
+	void drawStatus();
+	void drawControls();
+	void handleViewInput(const View& view, const ImVec2& size);
+	void drawView(const View& view, const ImVec2& size);
+	void setZoom(float newZoom, const ImVec2& fixedPoint);
+	void selectColor(int color);
+	void edit(std::function<void()> action);
+	void endStroke();
+	const char* getColorName(int color);
 };
 
 #endif // GUI_H

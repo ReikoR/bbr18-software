@@ -105,6 +105,7 @@ public:
 	void setColorMinArea(int color, int min_area);
 	void setColors(unsigned char *data);
     void setPixelColor(unsigned char r, unsigned char g, unsigned char b, unsigned char color);
+    void setPixelColors(const ImageProcessor::RGBInfo& rgbInfo, unsigned char color);
     void fillAdjacentColorPixels(unsigned char r, unsigned char g, unsigned char b, unsigned char color);
     unsigned char getLookupColor(int r, int g, int b);
 	void setPixelColorRange(ImageProcessor::RGBRange rgbRange, unsigned char color);
