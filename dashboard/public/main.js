@@ -180,7 +180,8 @@ function setConfiguration(key, value) {
 function toggleConfiguration(key) {
     wsSend({
         type: 'ai_configuration',
-        key
+        key,
+        toggle: true
     });
 }
 

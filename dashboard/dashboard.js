@@ -93,7 +93,8 @@ function handleWsMessage(message) {
             type: 'message',
             topic: 'ai_configuration',
             key: message.key,
-            value: message.value
+            value: message.value,
+            toggle: message.toggle
         });
     } else if (message.type === 'mainboard_command') {
         sendToHub({
