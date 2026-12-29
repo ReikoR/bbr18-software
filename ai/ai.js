@@ -398,8 +398,7 @@ function handleInfo(info) {
             const commandInfo = info.commandInfo;
 
             if (commandInfo.command === 'set_manual_control') {
-                aiState.isManualOverride = commandInfo.state === true;
-                console.log('isManualOverride', aiState.isManualOverride);
+                setManualOverride(commandInfo.state === true);
             } else if (commandInfo.command === 'set_motion_state') {
                 if (motionStates[commandInfo.state]) {
                     setMotionState(commandInfo.state);
@@ -422,8 +421,7 @@ function handleInfo(info) {
                         toggleBasketColour();
                         break;
                     case 'isManualOverride':
-                        aiState.isManualOverride = !aiState.isManualOverride;
-                        console.log('isManualOverride', aiState.isManualOverride);
+                        setManualOverride(!aiState.isManualOverride);
 
                         if (aiState.isManualOverride) {
                             setMotionState(motionStates.IDLE);
@@ -454,6 +452,16 @@ function handleInfo(info) {
 
     if (shouldUpdate) {
         update();
+    }
+}
+
+function setManualOverride(isManualOverride) {
+    console.log('isManualOverride', isManualOverride);
+    aiState.isManualOverride = isManualOverride;
+
+    if (isManualOverride) {
+        // Nothing else is sent during manual control, so the last command has to stop the robot
+        hubCom.send({type: 'message', topic: 'mainboard_command', command: {speeds: [0, 0, 0, 0, 0]}});
     }
 }
 
