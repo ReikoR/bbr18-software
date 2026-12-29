@@ -279,54 +279,23 @@ void Blobber::createFillerOffsetPairs() {
     }
 }
 
+// Fills the gaps around a painted block: free blocks that have the same color on two opposite sides
 void Blobber::fillAdjacentColorPixels(unsigned char r, unsigned char g, unsigned char b, unsigned char color) {
-    /*int offsetPairs[13][2][3] = {
-            {{-1, -1, -1}, {1, 1, 1}},
-            {{-1, -1, 0}, {1, 1, 0}},
-            {{-1, -1, 1}, {1, 1, -1}},
-            {{-1, 0, -1}, {1, 0, 1}},
-            {{-1, 0, 0}, {1, 0, 0}},
-            {{-1, 0, 1}, {1, 0, -1}},
-            {{-1, 1, -1}, {1, -1, 1}},
-            {{-1, 1, 0}, {1, -1, 0}},
-            {{-1, 1, 1}, {1, -1, -1}},
-            {{0, -1, -1}, {0, 1, 1}},
-            {{0, -1, 0}, {0, 1, 0}},
-            {{0, -1, 1}, {0, 1, -1}},
-            {{0, 0, -1}, {0, 0, 1}}
-    };*/
+    for (int ri = r - colorBlockSize; ri <= r + colorBlockSize; ri += colorBlockSize) {
+        for (int gi = g - colorBlockSize; gi <= g + colorBlockSize; gi += colorBlockSize) {
+            for (int bi = b - colorBlockSize; bi <= b + colorBlockSize; bi += colorBlockSize) {
+                bool isValid = ri >= 0 && ri <= 255 && gi >= 0 && gi <= 255 && bi >= 0 && bi <= 255;
 
-    int maxOffset = 1;
-
-    for (int ri = Math::max<int>(-maxOffset, 0); ri <= Math::min<int>(maxOffset, 255); ri++) {
-        for (int gi = Math::max<int>(-maxOffset, 0); gi <= Math::min<int>(maxOffset, 255); gi++) {
-            for (int bi = Math::max<int>(-maxOffset, 0); bi <= Math::min<int>(maxOffset, 255); bi++) {
-                unsigned char currentColor = getLookupColor(ri, gi, bi);
-
-                if (currentColor == color) {
-                    // Already same color
+                if (!isValid || getLookupColor(ri, gi, bi) != BlobColor::unknown) {
                     continue;
                 }
 
-                for (auto pair : fillerOffsetPairs) {
-                    auto offset1 = pair.a;
-                    unsigned char color1 = getLookupColor(ri + offset1.x, gi + offset1.y, bi + offset1.z);
+                for (const Offset3Pair& pair : fillerOffsetPairs) {
+                    Offset3 a(ri + pair.a.x * colorBlockSize, gi + pair.a.y * colorBlockSize, bi + pair.a.z * colorBlockSize);
+                    Offset3 b(ri + pair.b.x * colorBlockSize, gi + pair.b.y * colorBlockSize, bi + pair.b.z * colorBlockSize);
 
-                    if (color1 != color) {
-                        continue;
-                    }
-
-                    auto offset2 = pair.b;
-                    unsigned char color2 = getLookupColor(ri + offset2.x, gi + offset2.y, bi + offset2.z);
-
-                    if (color1 != color) {
-                        continue;
-                    }
-
-                    if (color1 == color2) {
-                        setPixelColor(r, g, b, color);
-                        //std::cout << "filled " << +r << " " << +g << " " << +b << std::endl;
-                        hasLookupChanged = true;
+                    if (getLookupColor(a.x, a.y, a.z) == color && getLookupColor(b.x, b.y, b.z) == color) {
+                        setPixelColor(ri, gi, bi, color);
                         break;
                     }
                 }
