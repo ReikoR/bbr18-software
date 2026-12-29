@@ -1,6 +1,7 @@
 #include "CameraTranslator.h"
 #include "Maths.h"
 
+#include <climits>
 #include <iostream>
 
 CameraTranslator::WorldPosition CameraTranslator::getWorldPosition(int cameraX, int cameraY) {

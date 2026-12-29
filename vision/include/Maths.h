@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <cstdlib>
 #include <vector>
 #include <queue>
 #include <numeric>

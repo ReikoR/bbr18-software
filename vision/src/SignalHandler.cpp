@@ -11,4 +11,5 @@ void SignalHandler::handleSignal(int _ignored) {
 
 void SignalHandler::setup() {
     signal((int)SIGINT, SignalHandler::handleSignal);
+    signal((int)SIGTERM, SignalHandler::handleSignal);
 }

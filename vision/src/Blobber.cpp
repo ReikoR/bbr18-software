@@ -1,5 +1,5 @@
 #include <cstdio>
-#include <memory.h>
+#include <cstring>
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
@@ -26,9 +26,9 @@ Blobber::Blobber() {
 	max_area = 0;
 
 	//https://software.intel.com/en-us/articles/getting-the-most-from-opencl-12-how-to-increase-performance-by-minimizing-buffer-copies-on-intel-processor-graphics
-	colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
-	prev_colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
-	saved_colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
+	colors_lookup = Util::allocateAligned((size_t) COLORS_LOOKUP_SIZE);
+	prev_colors_lookup = Util::allocateAligned((size_t) COLORS_LOOKUP_SIZE);
+	saved_colors_lookup = Util::allocateAligned((size_t) COLORS_LOOKUP_SIZE);
 
 	for (unsigned char* lookup : {colors_lookup, prev_colors_lookup, saved_colors_lookup}) {
 		memset(lookup, 0, COLORS_LOOKUP_SIZE);
@@ -89,10 +89,10 @@ Blobber::Blobber() {
 
 	int size = width * width;
 
-	segmented = (unsigned char *)_aligned_malloc(size * sizeof(unsigned char), 4096);
+	segmented = Util::allocateAligned(size * sizeof(unsigned char));
 	memset(segmented, 0, size * sizeof(unsigned char));
 
-	bgr = (unsigned char *)_aligned_malloc(size * sizeof(unsigned char) * 3, 4096);
+	bgr = Util::allocateAligned(size * sizeof(unsigned char) * 3);
 
 	//openCLCompute = new OpenCLCompute();
 	//openCLCompute->setup();
@@ -110,20 +110,20 @@ Blobber::~Blobber() {
 
 	//exit, free resources
     if (segmented != nullptr) {
-		_aligned_free(segmented);
+		Util::freeAligned(segmented);
     }
 
     if (bgr != nullptr) {
-		_aligned_free(bgr);
+		Util::freeAligned(bgr);
     }
 
     if (pout != nullptr) {
         free(pout);
     }
 
-	_aligned_free(colors_lookup);
-	_aligned_free(prev_colors_lookup);
-	_aligned_free(saved_colors_lookup);
+	Util::freeAligned(colors_lookup);
+	Util::freeAligned(prev_colors_lookup);
+	Util::freeAligned(saved_colors_lookup);
 }
 
 void Blobber::setColorMinArea(int color, int min_area) {
@@ -318,7 +318,7 @@ void Blobber::undo() {
         return;
     }
 
-    __int64 startTime = Util::timerStart();
+    auto startTime = Util::timerStart();
 
     auto changes = lookupChangeHistory.back();
 
@@ -340,7 +340,7 @@ void Blobber::createHistoryEntry() {
 
     hasLookupChanged = false;
 
-    __int64 startTime = Util::timerStart();
+    auto startTime = Util::timerStart();
 
     std::vector<Blobber::LookupPixelChange> changes;
 

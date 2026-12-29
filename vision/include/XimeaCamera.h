@@ -3,7 +3,6 @@
 
 #include "BaseCamera.h"
 
-#include <Windows.h>
 #include "xiApi.h"
 //#include "xiExt.h"
 //#include "m3Ext.h"

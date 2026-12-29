@@ -33,7 +33,7 @@ const components = {
     vision: {
         name: 'vision',
         type: 'exe',
-        path: '../vision/cmake-build-release/bbr18_vision.exe',
+        path: '../vision/cmake-build-release/bbr18_vision' + (process.platform === 'win32' ? '.exe' : ''),
         process: null
     },
     ai: {

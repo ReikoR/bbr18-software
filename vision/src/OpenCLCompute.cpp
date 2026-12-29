@@ -161,13 +161,10 @@ std::string OpenCLCompute::GetDeviceVendor(cl_device_id id) {
 }
 
 int OpenCLCompute::GetDeviceType(cl_device_id id) {
-	size_t size = 0;
-	clGetDeviceInfo(id, CL_DEVICE_TYPE, 0, nullptr, &size);
+	cl_device_type deviceType = CL_DEVICE_TYPE_DEFAULT;
+	clGetDeviceInfo(id, CL_DEVICE_TYPE, sizeof(deviceType), &deviceType, nullptr);
 
-	int deviceType = CL_DEVICE_TYPE_DEFAULT;
-	clGetDeviceInfo(id, CL_DEVICE_TYPE, size, &deviceType, &size);
-
-	return deviceType;
+	return (int)deviceType;
 }
 
 void OpenCLCompute::LogDeviceSVM(cl_device_id id) {
@@ -270,7 +267,7 @@ void OpenCLCompute::deBayer(
 		int height,
 		int colorsLookupSize
 ) {
-	__int64 startTime = Util::timerStart();
+	auto startTime = Util::timerStart();
 
 	cl_int error = CL_SUCCESS;
 
@@ -408,7 +405,7 @@ void OpenCLCompute::kMeans(
 		int width,
 		int height
 ) {
-	__int64 startTime = Util::timerStart();
+	auto startTime = Util::timerStart();
 
 	cl_int error = CL_SUCCESS;
 
@@ -484,7 +481,7 @@ void OpenCLCompute::generateLookupTable(
     int centroidCount,
 	unsigned char color
 ) {
-    __int64 startTime = Util::timerStart();
+    auto startTime = Util::timerStart();
 
     cl_int error = CL_SUCCESS;
 

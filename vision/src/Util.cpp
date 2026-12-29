@@ -1,34 +1,40 @@
 #include "Util.h"
 #include <iostream>
-#include <ctime>
-#include <stdio.h>
-#include <Windows.h>
-#include <tchar.h> 
-#include <stdio.h>
-#include <strsafe.h>
+#include <chrono>
+#include <new>
+#include <thread>
 
-double Util::queryPerformanceFrequency = 0;
-__int64 Util::timerStartCount = 0;
+long long Util::timerStartCount = 0;
+
+static const std::align_val_t pageSize{4096};
 //float Util::cameraCorrectionK = Config::cameraCorrectionK;
 //float Util::cameraCorrectionZoom = Config::cameraCorrectionZoom;
 
-__int64 Util::timerStart() {
-	LARGE_INTEGER li;
-    QueryPerformanceFrequency(&li);
-
-    queryPerformanceFrequency = double(li.QuadPart)/1000.0;
-
-    QueryPerformanceCounter(&li);
-    timerStartCount = li.QuadPart;
-
-	return li.QuadPart;
+static long long getNanoseconds() {
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-double Util::timerEnd(__int64 startTime) {
-	LARGE_INTEGER li;
-    QueryPerformanceCounter(&li);
+void Util::sleep(int milliseconds) {
+	std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+}
 
-    return double(li.QuadPart - (startTime != -1 ? startTime : timerStartCount)) / queryPerformanceFrequency;
+long long Util::timerStart() {
+	timerStartCount = getNanoseconds();
+
+	return timerStartCount;
+}
+
+// Returns milliseconds
+double Util::timerEnd(long long startTime) {
+	return (double)(getNanoseconds() - (startTime != -1 ? startTime : timerStartCount)) / 1000000.0;
+}
+
+unsigned char* Util::allocateAligned(std::size_t size) {
+	return static_cast<unsigned char*>(::operator new(size, pageSize));
+}
+
+void Util::freeAligned(unsigned char* memory) {
+	::operator delete(memory, pageSize);
 }
 
 const std::string Util::base64Chars =
@@ -78,7 +84,7 @@ std::string Util::base64Encode(const unsigned char* data, unsigned int length) {
 }
 
 double Util::millitime() {
-	return (double)timeGetTime() / 1000.0;
+	return (double)getNanoseconds() / 1000000000.0;
 }
 
 double Util::duration(double start) {

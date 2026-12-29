@@ -1,7 +1,6 @@
 #ifndef UTIL_H
 #define UTIL_H
 
-#include <Windows.h>
 #include <string>
 #include <sstream>
 #include <cstdlib>
@@ -19,9 +18,14 @@ public:
     static float limit(float num, float min, float max);
     static int strpos(const std::string& haystack, const std::string &needle);
     static bool replace(std::string& str, const std::string& from, const std::string& to);
-	static void sleep(int milliseconds) { Sleep(milliseconds); }
-	static __int64 timerStart();
-	static double timerEnd(__int64 startTime = -1);
+	static void sleep(int milliseconds);
+	static long long timerStart();
+	static double timerEnd(long long startTime = -1);
+
+	// Memory that starts at a page boundary, so that the GPU can use it without copying
+	static unsigned char* allocateAligned(std::size_t size);
+	static void freeAligned(unsigned char* memory);
+
 	//static void correctCameraPoint(int& x, int& y);
 	static void confineField(float& x, float& y);
 	static std::string json(std::string id, std::string payload);
@@ -87,8 +91,7 @@ public:
 
 private:
     static const std::string base64Chars;
-	static double queryPerformanceFrequency;
-	static __int64 timerStartCount;
+	static long long timerStartCount;
 	
 };
 

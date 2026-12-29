@@ -1,7 +1,14 @@
 #ifndef XIMEA_TEST_COMM_H
 #define XIMEA_TEST_COMM_H
 
+#ifdef _WIN32
 #include <winsock2.h>
+#else
+#include <netinet/in.h>
+
+typedef int SOCKET;
+#endif
+
 #include <atomic>
 #include <mutex>
 #include <queue>

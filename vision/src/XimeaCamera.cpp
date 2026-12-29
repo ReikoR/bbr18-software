@@ -1,4 +1,5 @@
 #include "XimeaCamera.h"
+#include "Util.h"
 
 #include <iostream>
 
@@ -8,7 +9,7 @@ XimeaCamera::XimeaCamera(int serial) : opened(false), acquisitioning(false), ser
 
 	// setIntParam(XI_PRM_BUFFER_POLICY, XI_BP_SAFE) allows to use self-allocated buffer
 	// This allows to align buffer for Intel OpenCL CL_MEM_USE_HOST_PTR implementation.
-    frame.data = (unsigned char*)_aligned_malloc(1280 * 1024 * sizeof(char), 4096);
+    frame.data = Util::allocateAligned(1280 * 1024 * sizeof(char));
 
 	image.bp = frame.data;
 	image.bp_size = 1280 * 1024 * sizeof(char);
@@ -17,7 +18,7 @@ XimeaCamera::XimeaCamera(int serial) : opened(false), acquisitioning(false), ser
 XimeaCamera::~XimeaCamera() {
     close();
 
-	_aligned_free(frame.data);
+	Util::freeAligned(frame.data);
 }
 
 unsigned long XimeaCamera::getNumberDevices()
@@ -38,7 +39,14 @@ void XimeaCamera::open() {
 
     for (unsigned int i = 0; i < deviceCount; i++) {
 		std::cout << "  > opening camera #" << i << ".. ";
-        xiOpenDevice(i, &device);
+		XI_RETURN error = xiOpenDevice(i, &device);
+
+		if (error != XI_OK) {
+			std::cout << "failed with error " << error << ". Is another program using it, or are the rights missing?" << std::endl;
+			device = nullptr;
+			continue;
+		}
+
 		std::cout << "done!" << std::endl;
 
         xiGetParamInt(device, XI_PRM_DEVICE_SN, &sn);
@@ -136,7 +144,11 @@ void XimeaCamera::startAcquisition() {
         return;
     }
 
-    xiStartAcquisition(device);
+	XI_RETURN error = xiStartAcquisition(device);
+
+	if (error != XI_OK) {
+		std::cout << "- Starting the camera failed with error " << error << std::endl;
+	}
 
 	acquisitioning = true;
 }

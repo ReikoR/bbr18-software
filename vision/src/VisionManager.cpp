@@ -100,7 +100,7 @@ void VisionManager::runMainLoop() {
 		std::cout << "! Neither of the cameras was opened, running in test mode" << std::endl;
 
 		while (running) {
-			Sleep(100);
+			Util::sleep(100);
 
 			handleCommunicationMessages();
 
@@ -120,7 +120,7 @@ void VisionManager::runMainLoop() {
 	double time;
 
 	while (running) {
-		//__int64 startTime = Util::timerStart();
+		//auto startTime = Util::timerStart();
 
 		time = Util::millitime();
 
@@ -166,7 +166,7 @@ void VisionManager::runMainLoop() {
 			gui->applyEdits();
 		}
 
-		//__int64 startTime = Util::timerStart();
+		//auto startTime = Util::timerStart();
 
 		//std::cout << "! Total time: " << Util::timerEnd(startTime) << std::endl;
 		
@@ -284,7 +284,7 @@ void VisionManager::setupHubCom() {
 }
 
 void VisionManager::sendState() {
-	//__int64 startTime = Util::timerStart();
+	//auto startTime = Util::timerStart();
 
 	nlohmann::json j;
 

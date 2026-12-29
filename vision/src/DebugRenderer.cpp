@@ -5,6 +5,8 @@
 #include "Vision.h"
 #include "Util.h"
 
+#include <cstring>
+
 void DebugRenderer::renderFPS(unsigned char* image, int fps, int width, int height) {
 	Canvas canvas = Canvas();
 

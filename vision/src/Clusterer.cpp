@@ -4,11 +4,12 @@
 #include <iostream>
 #include "Clusterer.h"
 #include "Config.h"
+#include "Util.h"
 
 Clusterer::Clusterer() {
     openCLCompute = &OpenCLCompute::getInstance();
 
-    clustered = (unsigned char *)_aligned_malloc(Config::cameraWidth * Config::cameraHeight * sizeof(unsigned char), 4096);
+    clustered = Util::allocateAligned(Config::cameraWidth * Config::cameraHeight * sizeof(unsigned char));
 
     setCentroidCount(20);
 }
@@ -79,7 +80,7 @@ void Clusterer::setCentroidCount(int newCentroidCount) {
     centroidCount = newCentroidCount;
 
     // Generate initial random centroids
-    centroids = (unsigned char *)_aligned_malloc(3 * centroidCount * sizeof(unsigned char), 4096);
+    centroids = Util::allocateAligned(3 * centroidCount * sizeof(unsigned char));
 
     for (int i = 0; i < 3 * centroidCount; ++i) {
         *(centroids + i) = rand() % 256;

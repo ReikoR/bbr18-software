@@ -2,6 +2,7 @@
 #define XIMEA_TEST_OPENCLCOMPUTE_H
 
 #include "CL/cl.h"
+#include <string>
 #include <vector>
 
 class OpenCLCompute {

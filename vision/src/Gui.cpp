@@ -63,6 +63,11 @@ static void applyStyle(float scale) {
 	style.FontScaleDpi = scale;
 }
 
+/** Size of the controls in window coordinates, which are pixels on Windows and X11, but already enlarged on Wayland */
+static float getUiScale(SDL_Window* window) {
+	return SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
+}
+
 /** Button that stays highlighted while its option is chosen */
 static bool choiceButton(const char* label, bool isChosen, const ImVec2& size = ImVec2(0, 0)) {
 	if (isChosen) {
@@ -146,7 +151,7 @@ Gui::Gui(Blobber* blobber, int width, int height) :
 	fontConfig.FontDataOwnedByAtlas = false;
 	io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(guiFont), sizeof(guiFont), 0.0f, &fontConfig);
 
-	applyStyle(SDL_GetWindowDisplayScale(window));
+	applyStyle(getUiScale(window));
 
 	ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
 	ImGui_ImplSDLRenderer3_Init(renderer);
@@ -306,7 +311,7 @@ bool Gui::update() {
 		}
 
 		if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
-			applyStyle(SDL_GetWindowDisplayScale(window));
+			applyStyle(getUiScale(window));
 		}
 
 		// Happens for example when reconnecting with Remote Desktop

@@ -51,13 +51,23 @@ file(CONFIGURE OUTPUT generated/GuiFont.h CONTENT "static const unsigned char gu
 
 set(CMAKE_CXX_FLAGS "-fopenmp ${CMAKE_CXX_FLAGS}")
 
-include_directories(include lib xiAPi ${PROJECT_BINARY_DIR}/generated)
+include_directories(include lib ${PROJECT_BINARY_DIR}/generated)
 
 FIND_PACKAGE(OpenCL REQUIRED)
 INCLUDE_DIRECTORIES(${OPENCL_INCLUDE})
 add_compile_definitions(CL_TARGET_OPENCL_VERSION=220)
 
-link_directories(xiApi)
+if (WIN32)
+    set(XIAPI_INCLUDE ${PROJECT_SOURCE_DIR}/xiApi)
+    set(XIAPI_LIBRARY ${PROJECT_SOURCE_DIR}/xiApi/xiapi64.lib)
+else ()
+    # Installed with the XIMEA Linux Software Package
+    find_path(XIAPI_INCLUDE xiApi.h PATHS /opt/XIMEA/include PATH_SUFFIXES m3api REQUIRED)
+    find_library(XIAPI_LIBRARY m3api PATHS /opt/XIMEA/lib REQUIRED)
+    find_package(Threads REQUIRED)
+endif ()
+
+include_directories(${XIAPI_INCLUDE})
 
 file(GLOB SOURCE_FILES
         main.cpp
@@ -67,18 +77,21 @@ file(GLOB SOURCE_FILES
         lib/*.hpp
         )
 
-configure_file(xiApi/xiapi64.dll xiapi64.dll COPYONLY)
-
-# The thread library of the MinGW bundled with CLion can't be linked statically, the rest of the runtime is part of the exe
-get_filename_component(COMPILER_DIR ${CMAKE_CXX_COMPILER} DIRECTORY)
-configure_file(${COMPILER_DIR}/libwinpthread-1.dll libwinpthread-1.dll COPYONLY)
-
 add_executable(bbr18_vision ${SOURCE_FILES})
 
-target_link_libraries(bbr18_vision -static-libgcc -static-libstdc++)
-
-target_link_libraries(bbr18_vision winmm.lib)
-target_link_libraries(bbr18_vision xiapi64.lib)
-target_link_libraries(bbr18_vision ws2_32)
+target_link_libraries(bbr18_vision ${XIAPI_LIBRARY})
 target_link_libraries(bbr18_vision ${OPENCL_LIBRARY})
 target_link_libraries(bbr18_vision imgui)
+
+if (WIN32)
+    configure_file(xiApi/xiapi64.dll xiapi64.dll COPYONLY)
+
+    # The thread library of the MinGW bundled with CLion can't be linked statically, the rest of the runtime is part of the exe
+    get_filename_component(COMPILER_DIR ${CMAKE_CXX_COMPILER} DIRECTORY)
+    configure_file(${COMPILER_DIR}/libwinpthread-1.dll libwinpthread-1.dll COPYONLY)
+
+    target_link_libraries(bbr18_vision -static-libgcc -static-libstdc++)
+    target_link_libraries(bbr18_vision ws2_32)
+else ()
+    target_link_libraries(bbr18_vision Threads::Threads)
+endif ()
