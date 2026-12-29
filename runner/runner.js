@@ -54,6 +54,12 @@ const components = {
         path: '../manual-control/manual-control.js',
         process: null
     },
+    'web-control': {
+        name: 'web-control',
+        type: 'node',
+        path: '../web-control/web-control.js',
+        process: null
+    },
     training: {
         name: 'training',
         type: 'node',

@@ -1,0 +1,272 @@
+:root {
+    --background: #15171c;
+    --surface: #22262e;
+    --border: #3b414d;
+    --text: #eef0f3;
+    --text-muted: #a3abb8;
+    --accent: #2f6fe4;
+    --stop: #d3302f;
+    --ok: #4cc47c;
+    --warning: #f2b63c;
+    --error: #ff7b72;
+
+    color-scheme: dark;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    display: grid;
+    grid-template: "left controls right" 100% / 1fr 290px 1fr;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--background);
+    color: var(--text);
+    font: 15px/1.3 sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Joysticks */
+
+.joystick {
+    position: relative;
+    overflow: hidden;
+    container-type: size;
+    touch-action: none;
+}
+
+#left-joystick {
+    grid-area: left;
+}
+
+#right-joystick {
+    grid-area: right;
+}
+
+.joystick.disabled {
+    opacity: 0.3;
+}
+
+.joystick-label {
+    padding: 10px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.joystick-base,
+.joystick-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.joystick-base {
+    width: 180px;
+    height: 180px;
+    width: min(80cqw, 80cqh, 300px);
+    height: min(80cqw, 80cqh, 300px);
+    border: 2px solid var(--border);
+    background: var(--surface);
+}
+
+.joystick-knob {
+    width: 64px;
+    height: 64px;
+    background: var(--border);
+}
+
+.joystick.active .joystick-base {
+    border-color: var(--accent);
+}
+
+.joystick.active .joystick-knob {
+    background: var(--accent);
+}
+
+/* Controls */
+
+#controls {
+    grid-area: controls;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    overflow-y: auto;
+}
+
+#controls > * {
+    flex-shrink: 0;
+}
+
+button,
+input[type="number"],
+summary {
+    min-height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    /* No zooming when tapping quickly */
+    touch-action: manipulation;
+}
+
+button:active {
+    filter: brightness(1.4);
+}
+
+button:disabled {
+    opacity: 0.4;
+}
+
+button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+}
+
+button[data-ai-value='"magenta"'][aria-pressed="true"] {
+    border-color: #c2187f;
+    background: #c2187f;
+}
+
+/* Always visible, also when settings are open and the controls need to be scrolled */
+#stop {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: 56px;
+    border-color: var(--stop);
+    background: var(--stop);
+    /* Covers the controls that are scrolled past the button */
+    box-shadow: 0 0 0 8px var(--background);
+    font-size: 20px;
+    font-weight: bold;
+}
+
+#stop:disabled {
+    opacity: 1;
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+}
+
+/* Always has room for two lines, buttons must not move under the finger when the text changes */
+#status {
+    display: grid;
+    align-content: center;
+    height: 2.6em;
+    text-align: center;
+}
+
+#status.ok {
+    color: var(--ok);
+}
+
+#status.warning {
+    color: var(--warning);
+}
+
+#status.error {
+    color: var(--error);
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.buttons > button {
+    flex: 1;
+    padding: 0 8px;
+}
+
+button[data-thrower-state] {
+    min-height: 52px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.row > :first-child {
+    flex: 1;
+}
+
+.ball-sensor {
+    width: 24px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text-muted);
+    line-height: 22px;
+    text-align: center;
+}
+
+.ball-sensor.active {
+    border-color: var(--ok);
+    background: var(--ok);
+    color: var(--background);
+}
+
+.number-setting > button {
+    flex: none;
+    width: 40px;
+    font-size: 20px;
+}
+
+.number-setting > input {
+    flex: none;
+    width: 60px;
+    /* iOS zooms in when a smaller input is focused */
+    font-size: 16px;
+    text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.number-setting > input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+}
+
+.unit {
+    flex: none;
+    width: 36px;
+    color: var(--text-muted);
+}
+
+input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    accent-color: var(--accent);
+}
+
+summary {
+    padding: 0 12px;
+    line-height: 38px;
+    cursor: pointer;
+}
+
+details[open] > * + * {
+    margin-top: 8px;
+}
+
+@media (orientation: portrait) {
+    body {
+        grid-template: "controls controls" auto "left right" minmax(0, 1fr) / 1fr 1fr;
+    }
+
+    #controls {
+        max-height: 60dvh;
+    }
+}

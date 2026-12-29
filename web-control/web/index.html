@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BBR18 remote control</title>
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+    <link rel="stylesheet" type="text/css" href="main.css">
+</head>
+<body>
+<div id="left-joystick" class="joystick">
+    <div class="joystick-label"></div>
+    <div class="joystick-base"></div>
+    <div class="joystick-knob"></div>
+</div>
+<div id="controls">
+    <button id="stop" type="button">Stop</button>
+    <div id="status" role="status">Not connected</div>
+    <div class="buttons">
+        <button type="button" data-thrower-state="GRAB_BALL">Grab</button>
+        <button type="button" data-thrower-state="EJECT_BALL">Eject</button>
+        <button type="button" data-thrower-state="THROW_BALL">Throw</button>
+    </div>
+    <div class="row">
+        <span>Ball sensors</span>
+        <span class="ball-sensor">1</span>
+        <span class="ball-sensor">2</span>
+    </div>
+    <div class="row number-setting">
+        <label for="max-speed">Speed</label>
+        <button type="button" aria-label="Decrease speed">−</button>
+        <input type="number" id="max-speed" name="maxSpeed" min="0.25" max="3" step="0.25">
+        <button type="button" aria-label="Increase speed">+</button>
+        <span class="unit">m/s</span>
+    </div>
+    <button id="start-ai" type="button">Let AI drive</button>
+    <details>
+        <summary>Settings</summary>
+        <div class="row number-setting">
+            <label for="max-rotation-speed">Turning</label>
+            <button type="button" aria-label="Decrease turning speed">−</button>
+            <input type="number" id="max-rotation-speed" name="maxRotationSpeed" min="0.5" max="8" step="0.5">
+            <button type="button" aria-label="Increase turning speed">+</button>
+            <span class="unit">rad/s</span>
+        </div>
+        <div class="row number-setting">
+            <label for="throw-speed">Throw</label>
+            <button type="button" aria-label="Decrease throw speed">−</button>
+            <input type="number" id="throw-speed" name="throwSpeed" min="1000" max="19000" step="500">
+            <button type="button" aria-label="Increase throw speed">+</button>
+            <span class="unit"></span>
+        </div>
+        <div class="row">
+            <label for="is-swapped">Drive with right thumb</label>
+            <input type="checkbox" id="is-swapped">
+        </div>
+        <div class="row">
+            <span>Basket</span>
+            <div class="buttons">
+                <button type="button" data-ai-key="basketColour" data-ai-value='"blue"'>Blue</button>
+                <button type="button" data-ai-key="basketColour" data-ai-value='"magenta"'>Magenta</button>
+            </div>
+        </div>
+        <div class="row">
+            <span>Competition</span>
+            <div class="buttons">
+                <button type="button" data-ai-key="isCompetition" data-ai-value="true">On</button>
+                <button type="button" data-ai-key="isCompetition" data-ai-value="false">Off</button>
+            </div>
+        </div>
+    </details>
+</div>
+<div id="right-joystick" class="joystick">
+    <div class="joystick-label"></div>
+    <div class="joystick-base"></div>
+    <div class="joystick-knob"></div>
+</div>
+<script src="main.mjs" type="module"></script>
+</body>
+</html>
