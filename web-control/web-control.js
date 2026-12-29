@@ -37,6 +37,12 @@ const subscribeDelay = 2000;
 // Robot is stopped if the controlling client has been quiet for this long, connection is probably lost
 const inputTimeoutDelay = 500;
 
+// Mainboard sends feedback after every command, but only about once per second when there are no commands
+const feedbackTimeoutDelay = 2500;
+
+// AI sends its state after every feedback, so it is not running if feedback has been coming for this long without it
+const aiStateTimeoutDelay = 1500;
+
 // Stop command is repeated after losing the controlling client, because a single UDP message could get lost
 const stopCommandCount = 50;
 
@@ -78,7 +84,9 @@ let lastFeedbackTime = 0;
 
 // Last state sent by AI, null if AI is not running
 let aiState = null;
-let feedbackCountWithoutAiState = 0;
+
+// Time of the first feedback that AI has not answered with its state, null if there is none
+let unansweredFeedbackTime = null;
 
 const app = express();
 const server = http.createServer(app);
@@ -295,13 +303,13 @@ function handleInfo(info) {
             break;
         case 'ai_state':
             aiState = info.state;
-            feedbackCountWithoutAiState = 0;
+            unansweredFeedbackTime = null;
             break;
     }
 }
 
 function hasMainboardFeedback() {
-    return Date.now() - lastFeedbackTime < 1000;
+    return Date.now() - lastFeedbackTime < feedbackTimeoutDelay;
 }
 
 function handleMainboardFeedback(message) {
@@ -322,10 +330,9 @@ function handleMainboardFeedback(message) {
         setThrowerState(throwerStates.IDLE);
     }
 
-    // AI sends its state after every mainboard feedback, so it is not running if there is only feedback
-    feedbackCountWithoutAiState++;
-
-    if (feedbackCountWithoutAiState > 50) {
+    if (unansweredFeedbackTime === null) {
+        unansweredFeedbackTime = lastFeedbackTime;
+    } else if (lastFeedbackTime - unansweredFeedbackTime > aiStateTimeoutDelay) {
         aiState = null;
     }
 }
