@@ -6,8 +6,8 @@ const omniMotion = require('./omni-motion');
 const util = require('./util');
 const calibration = require('../calibration/calibration');
 const WebsocketManager = require('./websocket-manager');
-const wsManager = new WebsocketManager('192.168.2.220:8111');
 const robotID = 'io';
+const wsManager = new WebsocketManager(robotID + ':@' + publicConf.refereeServerAddress);
 
 wsManager.on('open', () => {
     wsManager.send({method: 'get_active_game_state', id: 1});
@@ -22,7 +22,9 @@ function onRefereeMessage(message) {
         const info = JSON.parse(message);
         const {signal, targets, isRunning} = info;
 
-        if (Array.isArray(targets) && targets.includes(robotID)) {
+        if (Array.isArray(targets) && (targets.includes(robotID) || targets.includes('*'))) {
+            wsManager.send({type: 'ack', data: info});
+
             if (!aiState.isCompetition) {
                 return;
             }
@@ -30,9 +32,7 @@ function onRefereeMessage(message) {
             if (signal === 'stop') {
                 console.log('STOP');
 
-                //if (aiState.isCompetition) {
-                    stopGame();
-                //}
+                stopGame();
             } else if (signal === 'start' || isRunning === true) {
                 console.log('START');
 
@@ -42,14 +42,12 @@ function onRefereeMessage(message) {
                 if (Array.isArray(baskets) && (robotIdIndex === 0 || robotIdIndex === 1)) {
                     const basket = baskets[robotIdIndex];
 
-                    //if (basket === 'blue' || basket === 'magenta') {
+                    if (basket === 'blue' || basket === 'magenta') {
                         setBasketColour(basket);
-                    //}
+                    }
                 }
 
-                //if (aiState.isCompetition) {
-                    startGame();
-                //}
+                startGame();
             }
         }
     } catch (e) {

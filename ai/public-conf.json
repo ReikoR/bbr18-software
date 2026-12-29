@@ -1,5 +1,6 @@
 {
     "port": 8094,
     "hubIpAddress": "127.0.0.1",
-    "hubPort": 8091
+    "hubPort": 8091,
+    "refereeServerAddress": "192.168.3.220:8111"
 }
