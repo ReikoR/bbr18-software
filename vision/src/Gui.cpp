@@ -561,7 +561,7 @@ LRESULT CALLBACK WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 	switch(msg) {
 		case WM_CREATE:
 			//SetWindowLong(hWnd, GWL_USERDATA, LONG(LPCREATESTRUCT(lParam)->lpCreateParams));
-			SetWindowLongPtr(hWnd, GWLP_USERDATA, PtrToUlong(LPCREATESTRUCT(lParam)->lpCreateParams));
+			SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(LPCREATESTRUCT(lParam)->lpCreateParams));
 			//SetWindowLongPtr(hWnd, GWLP_USERDATA, lParam);
 			break;
 

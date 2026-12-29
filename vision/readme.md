@@ -8,17 +8,15 @@ Everything should be for Windows and 64-bit
   * https://nodejs.org/en/
 * Install Intel OpenCL SDK
   * https://software.intel.com/en-us/intel-opencl
-* Install msys2
-  * http://www.msys2.org/
-* Install mingw and boost
-  * Based on https://github.com/orlp/dev-on-windows/wiki/Installing-GCC--&-MSYS2
-  * `pacman -Syuu` close terminal and repeat until all updated
-  * `pacman -S --needed base-devel mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake`
-  * `pacman -Sy mingw-w64-x86_64-boost`
 
 # Building
-* Set Clion to use msys2 mingw64
-  * Use `C:\msys64\mingw64\bin\cmake.exe` instead of embedded cmake
+* Use the MinGW toolchain and CMake that are bundled with CLion
+* The build puts the DLLs that the exe needs (`xiapi64.dll` and `libwinpthread-1.dll`) next to it
+
+# Updating dependencies
+* Compiler: update CLion
+* Ximea API: replace the files in `xiApi` with the ones from `C:\XIMEA\API`
+* JSON library: replace `lib/json.hpp` with a newer one from https://github.com/nlohmann/json/releases
 
 # Based on
 * https://github.com/kallaspriit/soccervision

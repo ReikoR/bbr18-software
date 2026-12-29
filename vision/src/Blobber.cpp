@@ -2,12 +2,12 @@
 #include <memory.h>
 #include <cstdlib>
 #include <cmath>
+#include <algorithm>
 #include <iostream>
 #include <Blobber.h>
 #include <Util.h>
 #include <Config.h>
 #include <Maths.h>
-#include <boost/geometry.hpp>
 
 const int Blobber::COLORS_LOOKUP_SIZE = 0x1000000;
 
@@ -121,8 +121,6 @@ Blobber::~Blobber() {
 
 	_aligned_free(colors_lookup);
 	_aligned_free(prev_colors_lookup);
-
-	delete openCLCompute;
 }
 
 void Blobber::setColorMinArea(int color, int min_area) {
@@ -170,6 +168,23 @@ void Blobber::setPixelClusterRange(unsigned char *centroids, int centroidIndex, 
 	openCLCompute->generateLookupTable(centroids, colors_lookup, centroidIndex, centroidCount, color);
 }
 
+// Shortest distance from (0, 0, 0) to the line segment between a and b
+static double distanceFromOrigin(const Blobber::Offset3& a, const Blobber::Offset3& b) {
+    double dx = b.x - a.x;
+    double dy = b.y - a.y;
+    double dz = b.z - a.z;
+    double lengthSquared = dx * dx + dy * dy + dz * dz;
+
+    // Position of the closest point on the segment, from 0 (at a) to 1 (at b)
+    double t = 0.0;
+
+    if (lengthSquared > 0.0) {
+        t = std::clamp(-(a.x * dx + a.y * dy + a.z * dz) / lengthSquared, 0.0, 1.0);
+    }
+
+    return std::hypot(a.x + t * dx, a.y + t * dy, a.z + t * dz);
+}
+
 void Blobber::createFillerOffsetPairs() {
     fillerOffsetPairs.clear();
 
@@ -185,11 +200,6 @@ void Blobber::createFillerOffsetPairs() {
     int count = 0;
     int point1Index = -1;
     int point2Index = -1;
-
-    typedef boost::geometry::model::point<int, 3, boost::geometry::cs::cartesian> point_t;
-    typedef boost::geometry::model::segment<point_t> segment_t;
-
-    point_t point(0, 0, 0);
 
     for (int x1 = -maxOffset; x1 <= maxOffset; x1++) {
         for (int y1 = -maxOffset; y1 <= maxOffset; y1++) {
@@ -208,9 +218,7 @@ void Blobber::createFillerOffsetPairs() {
                                 !(x1 == 0 && y1 == 0 && z1 == 0) &&
                                 !(x2 == 0 && y2 == 0 && z2 == 0)
                             ) {
-                                segment_t segment(point_t(x1, y1, z1), point_t(x2, y2, z2));
-
-                                double distance = boost::geometry::distance(point, segment);
+                                double distance = distanceFromOrigin(Offset3(x1, y1, z1), Offset3(x2, y2, z2));
 
                                 if (distance < 0.3) {
                                     std::cout << (++count) << "; " << x1 << " " << y1 << " " << z1 << "; "
