@@ -11,7 +11,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
+
+static const char* const colorsFilename = "colors.dat";
+static const char* const colorsBackupFilename = "colors_backup.dat";
 
 static const int minBrushRadius = 2;
 static const int maxBrushRadius = 200;
@@ -51,6 +55,9 @@ static void applyStyle(float scale) {
 	style.Colors[ImGuiCol_SliderGrab] = ImColor(accentColor);
 	style.Colors[ImGuiCol_SliderGrabActive] = ImColor(accentHoverColor);
 	style.Colors[ImGuiCol_CheckMark] = ImColor(236, 239, 244);
+	style.Colors[ImGuiCol_PopupBg] = ImColor(36, 39, 46);
+	style.Colors[ImGuiCol_TitleBgActive] = ImColor(45, 50, 59);
+	style.Colors[ImGuiCol_ModalWindowDimBg] = ImColor(0, 0, 0, 140);
 
 	style.ScaleAllSizes(scale);
 	style.FontScaleDpi = scale;
@@ -84,15 +91,15 @@ static float getFittedZoom(const ImVec2& size, int width, int height) {
 Gui::Gui(Blobber* blobber, int width, int height) :
 	blobber(blobber), width(width), height(height),
 	nextPicture(new Picture()), isPictureReady(false),
-	saveCount(0), isSaveFailed(false),
-	isClustering(false),
+	saveState(SaveState::idle), hasUnsavedColors(false),
+	isClustering(false), isBackupMade(false),
 	picture(new Picture()), hasPicture(false),
 	layout(Layout::both),
 	zoom(1.0f), fittedZoom(1.0f), isFitted(true), center((float)width / 2, (float)height / 2),
 	tool(Tool::move), selectedColor(0), brushRadius(50), colorSpread(2.0f),
 	isClusteringSelected(false), clusterCount(clusterer.centroidCount),
 	isPainting(false), isMouseOverPicture(false),
-	shownSaveCount(0), saveMessageEndTime(0.0)
+	isQuitRequested(false), isQuitConfirmed(false), isQuittingAfterSave(false)
 {
 	for (Picture* buffer : {nextPicture.get(), picture.get()}) {
 		buffer->image.resize(width * height * 3);
@@ -227,6 +234,22 @@ void Gui::applyEdits() {
 	for (auto& action : currentEdits) {
 		action();
 	}
+
+	if (!currentEdits.empty()) {
+		hasUnsavedColors = blobber->hasUnsavedColors();
+	}
+}
+
+void Gui::saveColors() {
+	// The backup has the colors from before this session, also when saving several times
+	if (!isBackupMade) {
+		std::error_code error;
+
+		std::filesystem::copy_file(colorsFilename, colorsBackupFilename, std::filesystem::copy_options::overwrite_existing, error);
+		isBackupMade = true;
+	}
+
+	saveState = blobber->saveColors(colorsFilename) ? SaveState::saved : SaveState::failed;
 }
 
 void Gui::paint(const Stroke& stroke) {
@@ -251,10 +274,16 @@ void Gui::paint(const Stroke& stroke) {
 
 // ---------------------------------------------------------------- window
 
-void Gui::run(const std::atomic<bool>& isRunning) {
-	while (isRunning && update()) {}
+bool Gui::run(const std::atomic<bool>& isRunning) {
+	bool isClosed = false;
+
+	while (isRunning && !isClosed) {
+		isClosed = !update();
+	}
 
 	endStroke();
+
+	return isClosed;
 }
 
 /** Draws the window once. Returns false when it was closed. */
@@ -266,7 +295,14 @@ bool Gui::update() {
 		ImGui_ImplSDL3_ProcessEvent(&event);
 
 		if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-			return false;
+			if (!hasUnsavedColors) {
+				return false;
+			}
+
+			// Let the user decide, the window may be minimized
+			isQuitRequested = true;
+			SDL_RestoreWindow(window);
+			SDL_RaiseWindow(window);
 		}
 
 		if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -323,6 +359,7 @@ bool Gui::update() {
 	drawControls();
 	ImGui::EndChild();
 
+	drawQuitDialog();
 	ImGui::End();
 	ImGui::Render();
 
@@ -340,7 +377,7 @@ bool Gui::update() {
 		SDL_Delay((Uint32)(minUpdateTime - duration));
 	}
 
-	return true;
+	return !isQuitConfirmed && !(isQuittingAfterSave && saveState == SaveState::saved);
 }
 
 void Gui::createTextures() {
@@ -751,23 +788,67 @@ void Gui::drawControls() {
 
 	ImGui::EndDisabled();
 
-	if (choiceButton("Save colors", true, ImVec2(-1, 0)) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
-		edit([this] {
-			isSaveFailed = !blobber->saveColors("colors.dat");
-			saveCount++;
-		});
+	ImGui::Dummy(ImVec2(0, style.ItemSpacing.y));
+
+	if (saveState == SaveState::failed) {
+		ImGui::TextUnformatted("Saving failed");
+	} else {
+		ImGui::TextUnformatted(hasUnsavedColors ? "Not saved yet" : "Saved");
 	}
 
-	ImGui::SetItemTooltip("Ctrl + S");
-
-	if (shownSaveCount != saveCount) {
-		shownSaveCount = saveCount;
-		saveMessageEndTime = ImGui::GetTime() + 3;
+	if (choiceButton("Save colors", hasUnsavedColors, ImVec2(-1, 0)) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
+		save();
 	}
 
-	if (ImGui::GetTime() < saveMessageEndTime) {
-		ImGui::TextUnformatted(isSaveFailed ? "Saving failed" : "Saved");
+	ImGui::SetItemTooltip("Ctrl + S. The colors from before this session are kept in %s.", colorsBackupFilename);
+}
+
+void Gui::drawQuitDialog() {
+	const char* title = "Save the colors?";
+
+	if (isQuitRequested) {
+		isQuitRequested = false;
+		ImGui::OpenPopup(title);
 	}
+
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ImGui::GetStyle().FrameRounding);
+
+	bool isOpen = ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+	ImGui::PopStyleVar();
+
+	if (!isOpen) {
+		return;
+	}
+
+	ImGui::TextUnformatted("The colors have changed since they were last saved.");
+
+	if (saveState == SaveState::failed) {
+		ImGui::Text("Saving %s failed.", colorsFilename);
+	}
+
+	ImGui::Dummy(ImVec2(0, ImGui::GetStyle().ItemSpacing.y));
+
+	if (choiceButton("Save and quit", true)) {
+		isQuittingAfterSave = true;
+		save();
+	}
+
+	ImGui::SameLine();
+
+	if (ImGui::Button("Quit without saving")) {
+		isQuitConfirmed = true;
+	}
+
+	ImGui::SameLine();
+
+	if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+		isQuittingAfterSave = false;
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
 }
 
 void Gui::setZoom(float newZoom, const ImVec2& fixedPoint) {
@@ -781,6 +862,11 @@ void Gui::setZoom(float newZoom, const ImVec2& fixedPoint) {
 void Gui::selectColor(int color) {
 	selectedColor = color;
 	tool = Tool::paint;
+}
+
+void Gui::save() {
+	saveState = SaveState::saving;
+	edit([this] { saveColors(); });
 }
 
 void Gui::edit(std::function<void()> action) {

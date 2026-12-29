@@ -19,8 +19,9 @@ Start `bbr18_vision.exe gui` to see what the camera sees and to teach vision its
 * Pick a color and paint over things of that color, in either of the pictures
 * Mouse wheel zooms, the middle button or the Move tool moves the picture
 * Right button erases, Ctrl + wheel changes the brush size
-* Ctrl + Z is undo and Ctrl + S saves. The colors are also saved when vision is closed.
-* Closing the window stops vision
+* Ctrl + Z is undo and Ctrl + S saves. The colors from before the session are kept in `colors_backup.dat`.
+* Closing the window stops vision and asks what to do with unsaved colors
+* When vision is stopped in another way, unsaved colors are written to `colors_unsaved.dat`
 
 # Updating dependencies
 * Compiler: update CLion

@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <Blobber.h>
 #include <Util.h>
@@ -27,6 +28,11 @@ Blobber::Blobber() {
 	//https://software.intel.com/en-us/articles/getting-the-most-from-opencl-12-how-to-increase-performance-by-minimizing-buffer-copies-on-intel-processor-graphics
 	colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
 	prev_colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
+	saved_colors_lookup = (unsigned char*)_aligned_malloc((size_t) COLORS_LOOKUP_SIZE, 4096);
+
+	for (unsigned char* lookup : {colors_lookup, prev_colors_lookup, saved_colors_lookup}) {
+		memset(lookup, 0, COLORS_LOOKUP_SIZE);
+	}
 
 	hasLookupChanged = false;
 
@@ -103,12 +109,6 @@ Blobber::~Blobber() {
 	}
 
 	//exit, free resources
-    if (saveColors("colors.dat")) {
-        std::cout << "! Colors saved" << std::endl;
-    } else {
-        std::cout << "! Colors not saved" << std::endl;
-    }
-
     if (segmented != nullptr) {
 		_aligned_free(segmented);
     }
@@ -123,6 +123,7 @@ Blobber::~Blobber() {
 
 	_aligned_free(colors_lookup);
 	_aligned_free(prev_colors_lookup);
+	_aligned_free(saved_colors_lookup);
 }
 
 void Blobber::setColorMinArea(int color, int min_area) {
@@ -734,19 +735,37 @@ Blobber::BlobInfo* Blobber::getBlobs(BlobColor colorIndex) {
 }
 
 bool Blobber::saveColors(const std::string& filename) {
-    FILE* file = fopen(filename.c_str(), "wb");
+    // The old file is only replaced after the new one is complete
+    std::string newFilename = filename + ".new";
+    std::error_code error;
+    FILE* file = fopen(newFilename.c_str(), "wb");
 
     if (!file) {
         return false;
     }
 
-    fwrite(colors_lookup, sizeof(char), COLORS_LOOKUP_SIZE, file);
+    bool isWritten = fwrite(colors_lookup, sizeof(char), COLORS_LOOKUP_SIZE, file) == COLORS_LOOKUP_SIZE;
+    isWritten = fclose(file) == 0 && isWritten;
 
-    fclose(file);
+    if (isWritten) {
+        std::filesystem::rename(newFilename, filename, error);
+    }
 
-    std::cout << "! Colors lookup saved" << std::endl;
+    if (!isWritten || error) {
+        std::filesystem::remove(newFilename, error);
+
+        return false;
+    }
+
+    memcpy(saved_colors_lookup, colors_lookup, COLORS_LOOKUP_SIZE);
+
+    std::cout << "! Colors saved to " << filename << std::endl;
 
     return true;
+}
+
+bool Blobber::hasUnsavedColors() {
+    return memcmp(colors_lookup, saved_colors_lookup, COLORS_LOOKUP_SIZE) != 0;
 }
 
 bool Blobber::loadColors(const std::string& filename) {
@@ -767,6 +786,7 @@ bool Blobber::loadColors(const std::string& filename) {
 
     fread(colors_lookup, sizeof(char), COLORS_LOOKUP_SIZE, file);
     memcpy(prev_colors_lookup, colors_lookup, COLORS_LOOKUP_SIZE);
+    memcpy(saved_colors_lookup, colors_lookup, COLORS_LOOKUP_SIZE);
 
     fclose(file);
 

@@ -126,6 +126,7 @@ public:
     unsigned char *segmented;//segmented image buffer 0-9
 
 	bool saveColors(const std::string& filename);
+	bool hasUnsavedColors();
     bool loadColors(const std::string& filename);
 
     int getColorCount();
@@ -143,6 +144,7 @@ private:
 	//unsigned char colors_lookup[0x1000000];//all possible bgr combinations lookup table/
 	unsigned char* colors_lookup;//all possible bgr combinations lookup table/
     unsigned char* prev_colors_lookup;
+    unsigned char* saved_colors_lookup;
     std::vector<std::vector<LookupPixelChange>> lookupChangeHistory;
 	unsigned char pixel_active[MAX_WIDTH * MAX_HEIGHT]{};//0=ignore in segmentation, 1=use pixel
 	//unsigned char *segmented;//segmented image buffer 0-9

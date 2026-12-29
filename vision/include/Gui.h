@@ -27,8 +27,8 @@ public:
 	Gui(Blobber* blobber, int width, int height);
 	~Gui();
 
-	/** Main thread: shows the window until it is closed or isRunning becomes false */
-	void run(const std::atomic<bool>& isRunning);
+	/** Main thread: shows the window until the user closes it (returns true) or isRunning becomes false (returns false) */
+	bool run(const std::atomic<bool>& isRunning);
 
 	/**
 	 * Vision thread: prepares the next picture for the window.
@@ -45,6 +45,7 @@ public:
 private:
 	enum class Layout { camera, classified, both };
 	enum class Tool { move, paint, erase };
+	enum class SaveState { idle, saving, saved, failed };
 
 	struct Marker {
 		int x, y, width, height;
@@ -87,14 +88,16 @@ private:
 	std::mutex editsMutex;
 	Stroke stroke;
 	std::vector<std::function<void()>> edits;
-	std::atomic<int> saveCount;
-	std::atomic<bool> isSaveFailed;
+	std::atomic<SaveState> saveState;
+	std::atomic<bool> hasUnsavedColors;
 
 	// Vision thread
 	Clusterer clusterer;
 	bool isClustering;
+	bool isBackupMade;
 
 	void paint(const Stroke& stroke);
+	void saveColors();
 
 	// Window
 	SDL_Window* window;
@@ -121,8 +124,9 @@ private:
 	bool isMouseOverPicture;
 	ImVec2 mouse; // position in the picture
 
-	int shownSaveCount;
-	double saveMessageEndTime;
+	bool isQuitRequested;
+	bool isQuitConfirmed;
+	bool isQuittingAfterSave;
 
 	bool update();
 	void createTextures();
@@ -131,10 +135,12 @@ private:
 	void drawViews();
 	void drawStatus();
 	void drawControls();
+	void drawQuitDialog();
 	void handleViewInput(const View& view, const ImVec2& size);
 	void drawView(const View& view, const ImVec2& size);
 	void setZoom(float newZoom, const ImVec2& fixedPoint);
 	void selectColor(int color);
+	void save();
 	void edit(std::function<void()> action);
 	void endStroke();
 	const char* getColorName(int color);

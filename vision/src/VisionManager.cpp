@@ -77,11 +77,16 @@ void VisionManager::run() {
 	// The window needs the main thread, vision runs next to it so that it doesn't have to wait for drawing
 	std::thread visionThread(&VisionManager::runMainLoop, this);
 
-	gui->run(running);
+	bool isClosedByUser = gui->run(running);
 	running = false;
 
 	visionThread.join();
 	gui->applyEdits();
+
+	// Stopped by the runner or with Ctrl + C, so the user wasn't asked about the changes
+	if (!isClosedByUser && blobber->hasUnsavedColors()) {
+		blobber->saveColors("colors_unsaved.dat");
+	}
 }
 
 void VisionManager::runMainLoop() {
