@@ -19,7 +19,7 @@ VisionManager::VisionManager() :
 	dt(0.01666f), lastStepTime(0.0), totalTime(0.0f),
 	debugCameraDir(Dir::FRONT)
 {
-	visionResult = new Vision::Result();
+	visionResult = std::make_unique<Vision::Result>();
 	visionResult->vision = vision;
 }
 

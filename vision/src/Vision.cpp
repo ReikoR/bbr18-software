@@ -69,8 +69,8 @@ void Vision::setDebugImage(unsigned char* image, int width, int height) {
 	canvas.height = height;
 }
 
-Vision::Result* Vision::process() {
-	Result* result = new Result();
+std::unique_ptr<Vision::Result> Vision::process() {
+	auto result = std::make_unique<Result>();
 
 	result->vision = this;
 
@@ -183,6 +183,8 @@ ObjectList Vision::processBalls(Dir dir, ObjectList& baskets) {
 			}*/
 
 			filteredBalls.push_back(ball);
+		} else {
+			delete ball;
 		}
 	}
 
@@ -278,6 +280,8 @@ ObjectList Vision::processBaskets(Dir dir) {
 			}*/
 
 			filteredGoals.push_back(goal);
+		} else {
+			delete goal;
 		}
 	}
 

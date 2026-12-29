@@ -7,6 +7,7 @@
 #include <string>
 #include <json.hpp>
 #include <atomic>
+#include <memory>
 
 class XimeaCamera;
 class Blobber;
@@ -40,7 +41,7 @@ private:
 	Gui* gui;
 	Blobber* blobber;
 	Vision* vision;
-	Vision::Result* visionResult;
+	std::unique_ptr<Vision::Result> visionResult;
 	FpsCounter* fpsCounter;
 	HubCom* hubCom;
 

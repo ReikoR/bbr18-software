@@ -43,7 +43,7 @@ public:
 	bool behind;
 	bool processed;
 	std::array<float, 5> surroundMetrics;
-	StraightAheadInfo straightAheadInfo;
+	StraightAheadInfo straightAheadInfo{}; // stays zero for objects outside of the checked area
 };
 
 typedef std::vector<Object*> ObjectList;

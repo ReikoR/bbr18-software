@@ -719,7 +719,7 @@ void Blobber::analyse(unsigned char *frame) {
 
 Blobber::BlobInfo* Blobber::getBlobs(BlobColor colorIndex) {
 	if (blobInfoCache[colorIndex] != nullptr) {
-		return blobInfoCache[colorIndex];
+		return blobInfoCache[colorIndex].get();
 	}
 
 	ColorClassState color = colors[colorIndex];
@@ -732,11 +732,11 @@ Blobber::BlobInfo* Blobber::getBlobs(BlobColor colorIndex) {
 	//int xy;
 	unsigned short cen_x, cen_y;
 	//unsigned short *pout = (unsigned short *) malloc(rows * cols * sizeof(unsigned short));
-    Blob* blobs = new Blob[rows];
-    auto* blobInfo = new BlobInfo();
+    auto blobInfo = std::make_unique<BlobInfo>();
+    auto& blobs = blobInfo->blobs;
 
     blobInfo->count = rows;
-    blobInfo->blobs = blobs;
+    blobs.resize(rows);
 
 	/*if (rows > 0) {
 		std::cout << "rows " << rows << std::endl;
@@ -759,9 +759,9 @@ Blobber::BlobInfo* Blobber::getBlobs(BlobColor colorIndex) {
         i++;
 	}
 
-	blobInfoCache[colorIndex] = blobInfo;
+	blobInfoCache[colorIndex] = std::move(blobInfo);
 
-	return blobInfo;
+	return blobInfoCache[colorIndex].get();
 }
 
 bool Blobber::saveColors(const std::string& filename) {

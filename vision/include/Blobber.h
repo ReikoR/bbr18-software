@@ -3,6 +3,8 @@
 
 #include <ImageProcessor.h>
 #include "OpenCLCompute.h"
+#include <memory>
+#include <vector>
 
 #define MAX_WIDTH 1280
 #define MAX_HEIGHT 1024
@@ -85,7 +87,7 @@ public:
 	} Blob;
 
 	typedef struct BlobInfo {
-		Blob* blobs;
+		std::vector<Blob> blobs;
 		unsigned short count;
 	} BlobInfo;
 
@@ -155,7 +157,7 @@ private:
 	BlobberRun rle[MAX_RUNS]{};
 	BlobberRegion regions[MAX_REG]{};
 	ColorClassState colors[COLOR_COUNT]{};
-	BlobInfo* blobInfoCache[COLOR_COUNT]{};
+	std::unique_ptr<BlobInfo> blobInfoCache[COLOR_COUNT];
 	int run_c;
 	int region_c;
 	int max_area;

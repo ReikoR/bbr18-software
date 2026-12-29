@@ -9,6 +9,7 @@
 #include "Maths.h"
 #include "CameraTranslator.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,18 @@ public:
 
 	struct Result {
 		Result() : vision(NULL) {}
+		Result(const Result&) = delete;
+		Result& operator=(const Result&) = delete;
+
+		~Result() {
+			for (auto ball : balls) {
+				delete ball;
+			}
+
+			for (auto basket : baskets) {
+				delete basket;
+			}
+		}
 
 		ObjectList balls;
 		ObjectList baskets;
@@ -143,7 +156,7 @@ public:
     ~Vision();
 
 	void setDebugImage(unsigned char* image, int width, int height);
-    Result* process();
+    std::unique_ptr<Result> process();
     //Blobber::Color* getColorAt(int x, int y);
 	CameraTranslator* getCameraTranslator() { return cameraTranslator; }
 	Dir getDir() { return dir; }
