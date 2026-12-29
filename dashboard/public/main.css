@@ -3,6 +3,11 @@ button {
     font-family: monospace;
 }
 
+/* Label and its field stay together when the window is narrow */
+.field {
+    display: inline-block;
+}
+
 #state {
     white-space: pre;
 }
