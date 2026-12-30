@@ -104,6 +104,11 @@ let maxRotation = defaultMaxRotation;
 
 let prevButtons = {};
 
+// Driving is stopped when the controller has been quiet for this long, connection is probably lost.
+// Thrower keeps running, it has to be able to finish a throw while nobody touches the controller.
+const inputTimeoutDelay = 500;
+let inputTimeout = null;
+
 let robotConfig = {
     robotRadius: 0.14,
     wheelRadius: 0.035,
@@ -147,6 +152,8 @@ controller.on('data', (data) => {
     if (data.status !== 'input') {
         return;
     }
+
+    restartInputTimeout();
 
     if (!prevButtons.L && data.center.L) {
         console.log('L');
@@ -220,6 +227,24 @@ controller.on('data', (data) => {
 
     //console.log(data);
 });
+
+controller.on('disconnect', () => {
+    console.log('Controller disconnected');
+
+    stopDriving();
+    state = states.IDLE;
+});
+
+function restartInputTimeout() {
+    clearTimeout(inputTimeout);
+    inputTimeout = setTimeout(stopDriving, inputTimeoutDelay);
+}
+
+function stopDriving() {
+    xSpeed = 0;
+    ySpeed = 0;
+    rotation = 0;
+}
 
 function handleInfo(info) {
     switch (info.topic) {

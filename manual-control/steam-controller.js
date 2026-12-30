@@ -56,6 +56,39 @@ function isWiredDevice(device) {
     return device.vendorId === 10462 && device.productId === 4354 && device.interface === 2;
 }
 
+// The receiver now and then refuses a request while it is waiting for the controller, it has to be repeated then.
+// The drivers of Linux and SDL do the same.
+function repeatRequest(request) {
+    var attemptsLeft = 50;
+
+    while (true) {
+        try {
+            return request();
+        } catch (err) {
+            attemptsLeft--;
+
+            if (attemptsLeft === 0) {
+                throw err;
+            }
+
+            // Sleep for 20 ms
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        }
+    }
+}
+
+function sendFeatureReport(report) {
+    return repeatRequest(function () {
+        return device.sendFeatureReport(report);
+    });
+}
+
+function getFeatureReport() {
+    return repeatRequest(function () {
+        return device.getFeatureReport(0, 65);
+    });
+}
+
 function SteamController() {
     SteamController.prototype.connect = function () {
         //device = new HID.HID(vid, pid);
@@ -85,9 +118,9 @@ function SteamController() {
             init0[1] = 0x83;
 
             console.log('init0');
-            device.sendFeatureReport(init0);
+            sendFeatureReport(init0);
 
-            var received = device.getFeatureReport(0, 65);
+            var received = getFeatureReport();
 
             received[0] = 0;
             received[1] = 0xAE;
@@ -96,15 +129,15 @@ function SteamController() {
             received.fill(0, 24);
 
             console.log('received');
-            device.sendFeatureReport(received);
+            sendFeatureReport(received);
 
-            received = device.getFeatureReport(0, 65);
+            received = getFeatureReport();
 
             var init1 = new Array(65).fill(0);
             init1[1] = 0x81;
 
             console.log('init1');
-            device.sendFeatureReport(init1);
+            sendFeatureReport(init1);
 
             var configureInputReport = [
                 0,
@@ -125,19 +158,28 @@ function SteamController() {
 
             console.log(configureInputReport);
 
-            device.sendFeatureReport(configureInputReport);
+            sendFeatureReport(configureInputReport);
 
-            console.log(device.getFeatureReport(0, 65));
+            console.log(getFeatureReport());
 
             /*device.read(function (err, data) {
                 console.log(data);
             });*/
 
+            var controller = this;
+
+            // The receiver or the cable was unplugged
             device.on("error", function (err) {
                 console.log(err);
+                controller.emit('disconnect');
             });
 
             initEvents(this);
+
+            // An open device keeps process.exit() waiting forever while the controller sends nothing
+            process.on('exit', function () {
+                device.close();
+            });
         }
 
         /*process.stdin.resume();//so the program will not close instantly
@@ -171,6 +213,11 @@ function initEvents(controller) {
         //console.log(data);
 
         commands.status = controllerStatusBinary[data[2]] || 'idle';
+
+        // The receiver reports that the controller was switched off or is out of range
+        if (commands.status === 'hotplug' && data[4] === 1) {
+            controller.emit('disconnect');
+        }
 
         if (data.readUInt16BE(13) === 0x0C64) {
             return;
